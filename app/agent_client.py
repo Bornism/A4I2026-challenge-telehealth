@@ -12,10 +12,12 @@ from pathlib import Path
 import streamlit as st
 from typing import Dict, Any, List, Optional
 
-# Ensure repo root is in sys.path so 'agent' can be imported anywhere
+# Ensure repo root and app dir are in sys.path so 'agent' can be imported anywhere
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
+_APP_DIR = Path(__file__).resolve().parent
+for _p in (_REPO_ROOT, _APP_DIR):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 try:
     from agent.agent import root_agent
