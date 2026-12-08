@@ -10,13 +10,8 @@ from typing import Any
 
 
 def get_default_sub_agents() -> list[Any]:
-    """Return subagents wired into the main planner by default.
-
-    Keeps the existing Data-lane agent (`agent/agent.py`) intact as a subagent.
-    If that agent is later moved into a subdirectory (e.g. `agent/sub_agents/`),
-    update only the import path below.
-    """
-    from agent.agent import root_agent as budget_optimizer_agent
+    """Return subagents wired into the main planner by default."""
+    from ..sub_agents.budget_optimizer_agent import budget_optimizer_agent
 
     return [
         budget_optimizer_agent,
