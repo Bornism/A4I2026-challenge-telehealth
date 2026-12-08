@@ -43,7 +43,11 @@ jobs:
 
       - name: "Validate Python Syntax"
         run: |
-          python -m py_compile app/app.py app/mock_data.py
+          python -m py_compile app/app.py app/mock_data.py app/agent_client.py
+
+      - name: "Package Agent into App"
+        run: |
+          cp -r agent app/agent
 
       - name: "Set up Docker Buildx"
         uses: docker/setup-buildx-action@v3
@@ -64,6 +68,10 @@ jobs:
       - name: "Checkout Code"
         uses: actions/checkout@v4
 
+      - name: "Package Agent for Cloud Run Deploy"
+        run: |
+          cp -r agent app/agent
+
       - name: "Authenticate to Google Cloud"
         id: auth
         uses: google-github-actions/auth@v2
@@ -81,6 +89,7 @@ jobs:
             --source app \
             --region ${{ env.REGION }} \
             --allow-unauthenticated \
+            --set-env-vars="GOOGLE_GENAI_USE_VERTEXAI=True,GOOGLE_CLOUD_PROJECT=${{ env.PROJECT_ID }},GOOGLE_CLOUD_LOCATION=us-central1,AGENT_MODE=auto" \
             --quiet
 
       - name: "Verify Live Service URL"
