@@ -32,12 +32,55 @@ def _ensure_adk_importable() -> None:
     google_mod.adk = adk_mod
 
     try:
+        import google.adk.tools.mcp_tool.mcp_toolset  # noqa: F401
+    except ImportError:
+        tools_mod = sys.modules.setdefault(
+            "google.adk.tools", types.ModuleType("google.adk.tools")
+        )
+        mcp_mod = sys.modules.setdefault(
+            "google.adk.tools.mcp_tool", types.ModuleType("google.adk.tools.mcp_tool")
+        )
+        session_mod = types.ModuleType("google.adk.tools.mcp_tool.mcp_session_manager")
+
+        class _StubConnParams:
+            def __init__(self, **kwargs):
+                self.__dict__.update(kwargs)
+
+        session_mod.StreamableHTTPConnectionParams = _StubConnParams
+        toolset_mod = types.ModuleType("google.adk.tools.mcp_tool.mcp_toolset")
+
+        class _StubMcpToolset:
+            def __init__(self, **kwargs):
+                self.__dict__.update(kwargs)
+
+        toolset_mod.McpToolset = _StubMcpToolset
+        sys.modules["google.adk.tools"] = tools_mod
+        sys.modules["google.adk.tools.mcp_tool"] = mcp_mod
+        sys.modules["google.adk.tools.mcp_tool.mcp_session_manager"] = session_mod
+        sys.modules["google.adk.tools.mcp_tool.mcp_toolset"] = toolset_mod
+
+    try:
+        import google.auth  # noqa: F401
+    except ImportError:
+        auth_mod = types.ModuleType("google.auth")
+        auth_mod.default = lambda **kwargs: (types.SimpleNamespace(valid=True, token="stub"), "demo")
+        trans_mod = types.ModuleType("google.auth.transport")
+        req_mod = types.ModuleType("google.auth.transport.requests")
+        req_mod.Request = lambda: None
+        sys.modules["google.auth"] = auth_mod
+        sys.modules["google.auth.transport"] = trans_mod
+        sys.modules["google.auth.transport.requests"] = req_mod
+
+    try:
         import google.cloud.bigquery  # noqa: F401
     except ImportError:
         cloud_mod = sys.modules.setdefault(
             "google.cloud", types.ModuleType("google.cloud")
         )
         bq_mod = types.ModuleType("google.cloud.bigquery")
+        bq_mod.Client = object
+        bq_mod.ScalarQueryParameter = lambda name, typ, val: (name, typ, val)
+        bq_mod.QueryJobConfig = lambda **kwargs: types.SimpleNamespace(**kwargs)
         sys.modules["google.cloud.bigquery"] = bq_mod
         cloud_mod.bigquery = bq_mod
         google_mod.cloud = cloud_mod
@@ -242,10 +285,43 @@ class PlannerAssemblyAndRunnerTests(unittest.TestCase):
                 extra_tools=[fake_mcp_tool],
             )
 
+        from agent.planner.model_eval_tool import get_model_evaluation
+
         self.assertEqual(built.name, "deltacare_planner")
         self.assertEqual(built.sub_agents, [fake_subagent])
         self.assertIn(format_grant_board_memo, built.tools)
+        self.assertIn(get_model_evaluation, built.tools)
         self.assertIn(fake_mcp_tool, built.tools)
+
+    def test_get_model_evaluation_returns_metrics_and_leakage_audit(self) -> None:
+        from agent.planner.model_eval_tool import get_model_evaluation
+
+        class _FakeJob:
+            def __init__(self, rows):
+                self._rows = rows
+
+            def result(self):
+                return self._rows
+
+        class _FakeClient:
+            def __init__(self, project=None):
+                self.project = project
+
+            def query(self, sql, job_config=None):
+                if "ML.EVALUATE" in sql:
+                    return _FakeJob([{"r2_score": 0.21432, "mean_absolute_error": 1.12}])
+                if "ML.GLOBAL_EXPLAIN" in sql:
+                    return _FakeJob([{"feature": "poverty_rate", "attribution": -0.45}])
+                return _FakeJob([{"column_name": "poverty_rate"}, {"column_name": "unserved_bsl_share"}])
+
+        with patch("google.cloud.bigquery.Client", _FakeClient):
+            res = get_model_evaluation()
+
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["evaluation_metrics"][0]["r2_score"], 0.2143)
+        self.assertEqual(res["global_feature_importances"][0]["feature"], "poverty_rate")
+        self.assertTrue(res["leakage_and_bias_audit"]["leakage_free"])
+        self.assertEqual(res["leakage_and_bias_audit"]["unexpected_columns_found"], [])
 
     def test_format_user_message_injects_ui_context(self) -> None:
         runner_mod = importlib.import_module("agent.planner.runner")

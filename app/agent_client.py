@@ -80,6 +80,14 @@ class InMemorySessionService:
         self.get_or_create_session(session_id)
 
 
+def _has_live_genai_credentials() -> bool:
+    """Return True when Gemini API key or Vertex AI ADC mode is configured."""
+    if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"):
+        return True
+    use_vertex = os.environ.get("GOOGLE_GENAI_USE_VERTEXAI", "").strip().lower()
+    return use_vertex in ("1", "true", "yes")
+
+
 class TriageAgentRunner:
     """
     Agent Runner that dispatches prompts to policy models and ML.EXPLAIN_PREDICT
@@ -153,8 +161,8 @@ class TriageAgentRunner:
         }
         self.session_service.append_turn(session_id, user_turn)
 
-        # Attempt live ADK root agent execution if available
-        if self._live_runner:
+        # Attempt live ADK runner if credentials and live runner are active
+        if self._live_runner and _has_live_genai_credentials():
             try:
                 live_res: PlannerTurnResult = self._live_runner.ask(
                     prompt,
