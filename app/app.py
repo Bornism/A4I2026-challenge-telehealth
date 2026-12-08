@@ -318,8 +318,8 @@ with tab_agent:
     # Header with Reset Session Button
     agent_header_col, reset_col = st.columns([5, 1])
     with agent_header_col:
-        st.subheader("🤖 ADK Policy & Triage Agent")
-        st.caption(f"Single-Service In-Process Runner | Session: `{st.session_state.session_id[:8]}...` | BigQuery `ML.EXPLAIN_PREDICT`")
+        st.subheader("🤖 Conversational ADK Policy Agent")
+        st.caption(f"Single-Service In-Process Runner | Root Agent & Sub-Agents Orchestrator (Mockup) | Session: `{st.session_state.session_id[:8]}...`")
     with reset_col:
         if st.button("🔄 Reset", help="Clear conversation history and start a new session"):
             session_service.reset_session(st.session_state.session_id)
@@ -331,16 +331,16 @@ with tab_agent:
     
     prompt_to_run = None
     with chip_col1:
-        if st.button("🚐 Bolivar Tract 28011950200", use_container_width=True):
+        if st.button("🚐 Bolivar Tract 28011950200", help="Why this tract receives a Mobile Van instead of Tablet Kits", use_container_width=True):
             prompt_to_run = "Why does Bolivar Tract 28011950200 get a mobile van instead of tablet kits?"
     with chip_col2:
-        if st.button("🏥 Greenwood 25km Shock", use_container_width=True):
+        if st.button("🏥 Greenwood 25km Shock", help="Identify Double-Jeopardy tracts within 25km of Greenwood Leflore Hospital", use_container_width=True):
             prompt_to_run = "Which tracts within 25km of Greenwood Leflore Hospital face double jeopardy?"
     with chip_col3:
-        if st.button("📋 Executive Board Packet", use_container_width=True):
+        if st.button("📋 Executive Board Packet", help="Draft the executive grant board packet and voting memorandum", use_container_width=True):
             prompt_to_run = "Draft the executive grant board packet."
     with chip_col4:
-        if st.button("💰 $1.8M Allocation Brief", use_container_width=True):
+        if st.button("💰 $1.8M Allocation Brief", help="Generate regional resource allocation brief for $1.8M grant", use_container_width=True):
             prompt_to_run = "Generate regional resource allocation brief for $1.8M grant"
 
     # Chat input
@@ -350,7 +350,7 @@ with tab_agent:
 
     # Execute query through cached Runner if prompt triggered
     if prompt_to_run:
-        with st.spinner("Executing turn via ADK Runner and querying ML.EXPLAIN_PREDICT..."):
+        with st.spinner("Executing turn via Root Agent and dispatching to sub-agents..."):
             runner.run(session_id=st.session_state.session_id, prompt=prompt_to_run)
 
     # Render Conversation Feed from SessionService
@@ -363,7 +363,7 @@ with tab_agent:
             with st.chat_message("assistant"):
                 # Thinking process container
                 if msg["thinking"]:
-                    with st.status("🧠 Agent Reasoning & BigQuery ML Pipeline", expanded=False):
+                    with st.status("🧠 Agent Reasoning & Sub-Agent Orchestration Pipeline", expanded=False):
                         for step in msg["thinking"]:
                             st.write(step)
 

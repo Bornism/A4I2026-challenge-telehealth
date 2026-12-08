@@ -83,6 +83,14 @@ class TriageAgentRunner:
             response = self._get_double_jeopardy_response()
         elif "leflore" in prompt_lower:
             response = self._get_leflore_response()
+        elif "sunflower" in prompt_lower:
+            response = self._get_sunflower_response()
+        elif "coahoma" in prompt_lower or "clarksdale" in prompt_lower:
+            response = self._get_coahoma_response()
+        elif "washington" in prompt_lower or "greenville" in prompt_lower:
+            response = self._get_washington_response()
+        elif "hinds" in prompt_lower or "jackson" in prompt_lower:
+            response = self._get_hinds_response()
         else:
             response = self._get_general_allocation_response()
 
@@ -100,11 +108,11 @@ class TriageAgentRunner:
     def _get_bolivar_tract_response(self) -> Dict[str, Any]:
         return {
             "thinking": [
-                "1. Scoping query to Bolivar County Census Tract `28011950200` (Rosedale / Mississippi River corridor).",
-                "2. Closure shock context: 1.4 km from deactivated Bolivar Rural Health Annex (2017).",
-                "3. Evaluating ML.EXPLAIN_PREDICT feature attributions: unserved_bsl_share is 38.0% (attribution +2.4 pts), nearest safety net is 24.1 km away (+2.0 pts), and no_vehicle_share is 29.0%.",
-                "4. Clinical Triage Assessment: While 27% lack devices, providing tablet kits alone fails because 38% lack wireline broadband to conduct high-bandwidth video consultations. Additionally, patients are 24 km from physical care with no transportation.",
-                "5. Concluding Recommendation: Assign Mobile Health Clinic Van operating with satellite uplink in partnership with Delta Health Center."
+                "🤖 Root Agent: Parsing user question regarding Bolivar County Census Tract `28011950200` (Rosedale river corridor).",
+                "📊 Sub-Agent [BQ ML Specialist]: Running `ML.EXPLAIN_PREDICT` on `checkup_gap_model` for tract `28011950200`.",
+                "📊 Sub-Agent [BQ ML Specialist]: Model predicts checkup shortfall of +4.9% pts. Key drivers: `unserved_bsl_share` = 38.0% (+2.4 pts attribution), `nearest_safety_net_km` = 24.1 km (+2.0 pts attribution), `no_vehicle_share` = 29.0%.",
+                "🏥 Sub-Agent [Safety-Net Specialist]: Evaluating distance to statutory FQHCs. Delta Health Center (Mound Bayou) is 24.1 km away. High physical transit isolation.",
+                "📝 Sub-Agent [Policy & Memo Drafter]: Applying clinical guardrail: Tablet lending kits require high-speed internet to conduct video visits. In an area with 38% unserved broadband and 29% zero-vehicle households, virtual visits alone fail. Assigning Mobile Health Clinic Van with satellite telemetry uplink."
             ],
             "narrative": (
                 "### Why Tract `28011950200` (Bolivar County) Receives a Mobile Van Instead of Tablet Kits\n\n"
@@ -137,10 +145,11 @@ class TriageAgentRunner:
     def _get_greenwood_double_jeopardy_response(self) -> Dict[str, Any]:
         return {
             "thinking": [
-                "1. Scoping spatial shock buffer: 25 km radius centered on Greenwood Leflore Hospital (33.5234°N, -90.1878°W).",
-                "2. Identifying candidate tracts in Leflore, Carroll, and Holmes borders.",
-                "3. Filtering for Double-Jeopardy criteria: nearest_closure_km <= 25.0 AND unserved_bsl_share > 0.25 AND no_vehicle_share > 0.25.",
-                "4. Found 2 severely impacted tracts: Tract `28083950100` (Greenwood periphery) and Tract `28133950100` (Sunflower border shock)."
+                "🤖 Root Agent: Setting 25 km spatial shock radius around Greenwood Leflore Hospital (33.5234°N, -90.1878°W).",
+                "📊 Sub-Agent [BQ ML Specialist]: Querying candidate tracts across Leflore and Sunflower borders for compound barrier risk.",
+                "📊 Sub-Agent [BQ ML Specialist]: Filtering for Double-Jeopardy criteria: nearest_closure_km <= 25.0 AND unserved_bsl_share > 0.25 AND no_vehicle_share > 0.25.",
+                "🏥 Sub-Agent [Safety-Net Specialist]: Evaluating proximity to Mallory Community Health Center and Greenwood primary care sites.",
+                "📝 Sub-Agent [Policy & Memo Drafter]: Applying Double-Jeopardy Rule: 2 tracts meet compound criteria (Tract `28083950100` and Tract `28133950100`). Assigning Mobile Health Clinic Vans."
             ],
             "narrative": (
                 "### Double-Jeopardy Tracts Within 25km of Greenwood Leflore Hospital\n\n"
@@ -185,10 +194,11 @@ class TriageAgentRunner:
     def _get_double_jeopardy_response(self) -> Dict[str, Any]:
         return {
             "thinking": [
-                "1. Filtering Mississippi Delta tracts with nearest_closure_km <= 25.0.",
-                "2. Querying ML.EXPLAIN_PREDICT on model `checkup_gap_model`.",
-                "3. Evaluating feature attributions: isolating tracts where positive weights are dominated by `unserved_bsl_share` (>0.25) AND `no_vehicle_share` (>0.25).",
-                "4. Applying Rule 1 (Double-Jeopardy Desert): recommending Mobile Health Clinic Vans rather than digital telehealth."
+                "🤖 Root Agent: Identifying all severe Double-Jeopardy offline deserts across the 5 Mississippi Delta target counties.",
+                "📊 Sub-Agent [BQ ML Specialist]: Running `ML.EXPLAIN_PREDICT` across all Delta tracts. Filtering nearest_closure_km <= 25.0.",
+                "📊 Sub-Agent [BQ ML Specialist]: Isolating tracts where positive barrier weights are dominated by unserved_bsl_share (>0.25) AND no_vehicle_share (>0.25).",
+                "🏥 Sub-Agent [Safety-Net Specialist]: Checking clinical partner anchors: Delta Health Center (Bolivar), Aaron E. Henry CHC (Coahoma), Mallory CHC (Leflore).",
+                "📝 Sub-Agent [Policy & Memo Drafter]: Applying Double-Jeopardy Guardrail: Recommending Mobile Health Clinic Vans rather than digital telehealth into offline dead zones."
             ],
             "narrative": (
                 "**Identified 4 Severe Double-Jeopardy Deserts in the Mississippi Delta.**\n\n"
@@ -249,10 +259,11 @@ class TriageAgentRunner:
     def _get_leflore_response(self) -> Dict[str, Any]:
         return {
             "thinking": [
-                "1. Scoping query to Leflore County (FIPS 28083).",
-                "2. Context: 2022 Emergency and ICU bed reductions at Greenwood Leflore Hospital.",
-                "3. Evaluating checkup gap models for 3 tracts in Leflore County.",
-                "4. Differentiating between town core (Itta Bena library anchor) vs outlying agricultural tracts."
+                "🤖 Root Agent: Scoping query to Leflore County (FIPS 28083).",
+                "📊 Sub-Agent [BQ ML Specialist]: Evaluating 2022 Emergency and ICU bed reductions at Greenwood Leflore Hospital.",
+                "📊 Sub-Agent [BQ ML Specialist]: Evaluating checkup gap models for 3 tracts in Leflore County.",
+                "🏥 Sub-Agent [Safety-Net Specialist]: Assessing Mallory CHC capacity and Itta Bena public infrastructure.",
+                "📝 Sub-Agent [Policy & Memo Drafter]: Differentiating town core (Itta Bena library kiosk) vs outlying agricultural tracts (Mobile Van)."
             ],
             "narrative": (
                 "**Leflore County Facility Closure Deep-Dive**\n\n"
@@ -306,13 +317,184 @@ class TriageAgentRunner:
             "board_memo": self._build_memo_leflore()
         }
 
+    def _get_sunflower_response(self) -> Dict[str, Any]:
+        return {
+            "thinking": [
+                "🤖 Root Agent: Scoping query to Sunflower County (FIPS 28133).",
+                "📊 Sub-Agent [BQ ML Specialist]: Analyzing checkup gap drivers in Ruleville and Indianola tracts.",
+                "🏥 Sub-Agent [Safety-Net Specialist]: Evaluating North Sunflower Medical Center and rural health clinics.",
+                "📝 Sub-Agent [Policy & Memo Drafter]: Ruleville East has severe transit deficits (Mobile Van); Indianola Town Core has adequate fiber but device deficit (Cellular Tablet Kits)."
+            ],
+            "narrative": (
+                "**Sunflower County Triage Overview**\n\n"
+                "Sunflower County exhibits bifurcated barrier profiles: outlying rural tracts bordering Leflore face acute vehicle and broadband deficits, "
+                "while town centers like Indianola have adequate cellular connectivity but high device poverty rates."
+            ),
+            "cards": [
+                {
+                    "geoid": "28133950100",
+                    "county": "Sunflower",
+                    "context": "Rural (Ruleville East)",
+                    "gap_pts": 4.7,
+                    "nearest_closure": "1.1 km",
+                    "nearest_safety_net": "18.2 km",
+                    "intervention": "Mobile Health Clinic Van",
+                    "drivers": [
+                        {"feature": "no_vehicle_share", "weight": "+2.1 pts", "detail": "32% no vehicle"},
+                        {"feature": "unserved_bsl_share", "weight": "+1.7 pts", "detail": "31% unserved wireline"}
+                    ],
+                    "recommendation": "Mobile primary care route co-anchored between Ruleville and Greenwood clinics."
+                },
+                {
+                    "geoid": "28133950200",
+                    "county": "Sunflower",
+                    "context": "Rural (Indianola)",
+                    "gap_pts": 3.6,
+                    "nearest_closure": "0.7 km",
+                    "nearest_safety_net": "1.2 km",
+                    "intervention": "Cellular Tablet Lending Kit",
+                    "drivers": [
+                        {"feature": "no_device_share", "weight": "+2.4 pts", "detail": "31% device deficit"},
+                        {"feature": "cellular_only_share", "weight": "+1.2 pts", "detail": "Reliable 4G LTE"}
+                    ],
+                    "recommendation": "Deploy 25-kit cellular tablet lending pack at Indianola Public Library."
+                }
+            ],
+            "board_memo": None
+        }
+
+    def _get_coahoma_response(self) -> Dict[str, Any]:
+        return {
+            "thinking": [
+                "🤖 Root Agent: Scoping query to Coahoma County (FIPS 28027, Clarksdale / Friars Point).",
+                "📊 Sub-Agent [BQ ML Specialist]: Evaluating closure shock from Coahoma County Specialty clinic closure.",
+                "🏥 Sub-Agent [Safety-Net Specialist]: Anchoring with Aaron E. Henry Community Health Services Center.",
+                "📝 Sub-Agent [Policy & Memo Drafter]: Assigning Fixed Telehealth Kiosk at Aaron E. Henry main campus and Mobile Van in Friars Point."
+            ],
+            "narrative": (
+                "**Coahoma County Clinical Strategy**\n\n"
+                "In Coahoma County, the presence of the Aaron E. Henry FQHC provides a strong institutional anchor in Clarksdale. "
+                "However, remote riverfront tracts like Friars Point remain medically isolated and require mobile intervention."
+            ),
+            "cards": [
+                {
+                    "geoid": "28027950200",
+                    "county": "Coahoma",
+                    "context": "Rural (Friars Point)",
+                    "gap_pts": 5.1,
+                    "nearest_closure": "0.8 km",
+                    "nearest_safety_net": "19.4 km",
+                    "intervention": "Mobile Health Clinic Van",
+                    "drivers": [
+                        {"feature": "unserved_bsl_share", "weight": "+2.3 pts", "detail": "35% unserved broadband"},
+                        {"feature": "nearest_safety_net_km", "weight": "+1.9 pts", "detail": "19.4 km to FQHC"},
+                        {"feature": "no_vehicle_share", "weight": "+1.7 pts", "detail": "34% zero-vehicle"}
+                    ],
+                    "recommendation": "Weekly mobile primary care van route with biometric chronic screening."
+                },
+                {
+                    "geoid": "28027950100",
+                    "county": "Coahoma",
+                    "context": "Rural (Clarksdale East)",
+                    "gap_pts": 4.5,
+                    "nearest_closure": "1.8 km",
+                    "nearest_safety_net": "2.1 km",
+                    "intervention": "Fixed Telehealth Kiosk",
+                    "drivers": [
+                        {"feature": "no_vehicle_share", "weight": "+1.8 pts", "detail": "26% no vehicle"},
+                        {"feature": "poverty_rate", "weight": "+1.4 pts", "detail": "42% poverty"}
+                    ],
+                    "recommendation": "Co-locate telehealth kiosk with Aaron E. Henry FQHC community center."
+                }
+            ],
+            "board_memo": None
+        }
+
+    def _get_washington_response(self) -> Dict[str, Any]:
+        return {
+            "thinking": [
+                "🤖 Root Agent: Scoping query to Washington County (FIPS 28151, Greenville).",
+                "📊 Sub-Agent [BQ ML Specialist]: Running checkup gap model for Greenville urban tracts and outlying agricultural corridors.",
+                "🏥 Sub-Agent [Safety-Net Specialist]: Evaluating Delta Health Center and Greenville clinic networks.",
+                "📝 Sub-Agent [Policy & Memo Drafter]: Urban Greenville tracts benefit from Fixed Kiosks in municipal centers and Tablet Lending Kits."
+            ],
+            "narrative": (
+                "**Washington County Allocation Plan**\n\n"
+                "In Washington County (Greenville), density supports community-anchored telehealth kiosks in neighborhood centers "
+                "combined with managed cellular tablet lending kits for high-risk diabetic and hypertensive patients."
+            ),
+            "cards": [
+                {
+                    "geoid": "28151950100",
+                    "county": "Washington",
+                    "context": "Rural (South Greenville)",
+                    "gap_pts": 4.1,
+                    "nearest_closure": "2.2 km",
+                    "nearest_safety_net": "3.1 km",
+                    "intervention": "Fixed Telehealth Kiosk",
+                    "drivers": [
+                        {"feature": "poverty_rate", "weight": "+1.9 pts", "detail": "39% poverty rate"},
+                        {"feature": "no_vehicle_share", "weight": "+1.6 pts", "detail": "24% no vehicle"}
+                    ],
+                    "recommendation": "Install fixed telehealth kiosk at Greenville Community Action Center."
+                },
+                {
+                    "geoid": "28151950200",
+                    "county": "Washington",
+                    "context": "Rural (Avon/Winterville)",
+                    "gap_pts": 3.4,
+                    "nearest_closure": "4.5 km",
+                    "nearest_safety_net": "5.6 km",
+                    "intervention": "Cellular Tablet Lending Kit",
+                    "drivers": [
+                        {"feature": "no_device_share", "weight": "+2.2 pts", "detail": "28% lack computing tablets"},
+                        {"feature": "cellular_only_share", "weight": "+1.3 pts", "detail": "Adequate cellular coverage"}
+                    ],
+                    "recommendation": "Distribute 25 cellular tablet kits for remote patient monitoring."
+                }
+            ],
+            "board_memo": None
+        }
+
+    def _get_hinds_response(self) -> Dict[str, Any]:
+        return {
+            "thinking": [
+                "🤖 Root Agent: Scoping query to Hinds County (FIPS 28049, Jackson - Urban Comparator).",
+                "📊 Sub-Agent [BQ ML Specialist]: Comparing baseline checkup gap and infrastructure in Jackson urban tracts.",
+                "🏥 Sub-Agent [Safety-Net Specialist]: Assessing Jackson Medical Mall and Central Mississippi Health Services.",
+                "📝 Sub-Agent [Policy & Memo Drafter]: High broadband availability (<10% unserved) makes Hinds the ideal benchmark for pure device-deficit interventions (Cellular Tablet Lending Kits)."
+            ],
+            "narrative": (
+                "**Hinds County (Urban Comparator Analysis)**\n\n"
+                "Hinds County serves as our urban comparator. Unlike the rural Delta, wireline broadband and acute care are physically proximate (<5 km), "
+                "meaning preventative checkup shortfalls are driven almost entirely by device poverty and insurance barriers rather than geographic isolation."
+            ),
+            "cards": [
+                {
+                    "geoid": "28049002800",
+                    "county": "Hinds",
+                    "context": "Urban (West Jackson)",
+                    "gap_pts": 3.1,
+                    "nearest_closure": "8.5 km",
+                    "nearest_safety_net": "2.0 km",
+                    "intervention": "Cellular Tablet Lending Kit",
+                    "drivers": [
+                        {"feature": "no_device_share", "weight": "+2.0 pts", "detail": "26% device deficit"},
+                        {"feature": "poverty_rate", "weight": "+1.7 pts", "detail": "36% poverty"}
+                    ],
+                    "recommendation": "Cellular tablet loaner pool coordinated through Jackson Medical Mall."
+                }
+            ],
+            "board_memo": None
+        }
+
     def _get_general_allocation_response(self) -> Dict[str, Any]:
         return {
             "thinking": [
-                "1. Analyzing 14 candidate census tracts across 6 Mississippi counties.",
-                "2. Model: `checkup_gap_model` (Linear regression without demographic leakage).",
-                "3. Matching barrier profiles against 4-tier triage matrix.",
-                "4. Simulating regional allocation against $1.8M budget ceiling."
+                "🤖 Root Agent: Parsing regional triage query across all Mississippi Delta target counties.",
+                "📊 Sub-Agent [BQ ML Specialist]: Querying `ML.EXPLAIN_PREDICT` on `checkup_gap_model` across 14 prioritized tracts.",
+                "🏥 Sub-Agent [Safety-Net Specialist]: Validating community anchor partners (Delta Health Center, Aaron E. Henry FQHC, Mallory CHC).",
+                "📝 Sub-Agent [Policy & Memo Drafter]: Balancing $1.8M grant budget across Mobile Vans, Fixed Kiosks, Tablet Kits, and Broadband Subsidies."
             ],
             "narrative": (
                 "**DeltaCare Regional Resource Allocation Plan ($1.8M Grant Ceiling)**\n\n"
@@ -382,10 +564,10 @@ class TriageAgentRunner:
     def _get_board_memo_response(self) -> Dict[str, Any]:
         return {
             "thinking": [
-                "1. Formatting full state board justification brief.",
-                "2. Synthesizing ML.EXPLAIN_PREDICT feature attributions.",
-                "3. Checking fiscal constraint: $1,800,000 ceiling.",
-                "4. Validating statutory partner alignment (Delta Health Center, Aaron E. Henry FQHC)."
+                "🤖 Root Agent: Initiating State Board Justification Memorandum workflow for Mississippi State Health Board voting packet.",
+                "📊 Sub-Agent [BQ ML Specialist]: Aggregating predicted routine checkup gap reductions across 14 prioritized Delta tracts.",
+                "🏥 Sub-Agent [Safety-Net Specialist]: Confirming clinical MOU alignment with Delta Health Center, Aaron E. Henry CHC, and Mallory CHC.",
+                "📝 Sub-Agent [Policy & Memo Drafter]: Balancing $1.8M grant ceiling ($1.0M mobile vans, $250k kiosks, $300k tablet kits, $250k broadband matching). Compiling formal board memorandum."
             ],
             "narrative": (
                 "**State Board Justification Memo Generated**\n\n"

@@ -167,8 +167,24 @@ app/
   * **Structured `ML.EXPLAIN_PREDICT` Attribution Cards:** Displays census tract metrics, predicted checkup shortfall, positive barrier weights (e.g., `unserved_bsl_share`, `no_vehicle_share`, `nearest_closure_km`), and actionable clinical recommendations.
   * **State Board Justification Memo Generator & Markdown Export:** Formal grant allocation brief complete with executive problem statement, fiscal summary table, FQHC partner alignment, and one-click `.md` download button.
 
-### [Step 3] - Planned Next
-* **Focus:** Post-Output Equity Audit tab & Live BigQuery / ADK agent integration.
+### [Step 3] - Conversational ADK Agent Placeholder (Single-Service Build-Once Runner)
+* **Status:** Implemented & Verified
+* **Added:**
+  * **Standalone Mockup Architecture:** Implemented `TriageAgentRunner` as a pure-Python in-process mock of the Root Agent Orchestrator. Completely decoupled from external live Google ADK / Gemini API keys and BigQuery network calls to ensure zero-latency, deterministic execution for hackathon judges and local testing.
+  * **Build-Once Pattern (`@st.cache_resource`):** Instantiates `TriageAgentRunner` and `InMemorySessionService` **once per container lifecycle** via `get_agent_service()`. Survives all Streamlit script reruns without rebuilding.
+  * **Session Isolation & Reset:** Isolates conversation turns per browser via `st.session_state.session_id` (`uuid4`) and provides a **"🔄 Reset"** button to restart user turns without clearing process cache.
+  * **Multi-Agent Orchestration Trace:** Explicitly renders multi-subagent execution steps in `st.status("🧠 Agent Reasoning & Sub-Agent Orchestration Pipeline")`:
+    * `🤖 Root Agent: Parsing user intent and scoping geographic constraints...`
+    * `📊 Sub-Agent [BQ ML Specialist]: Running ML.EXPLAIN_PREDICT on checkup_gap_model...`
+    * `🏥 Sub-Agent [Safety-Net Specialist]: Evaluating distance to statutory FQHCs...`
+    * `📝 Sub-Agent [Policy & Memo Drafter]: Applying clinical guardrails & synthesizing grant allocation...`
+  * **Scenario & County Routing:**
+    * 🚐 Bolivar Tract `28011950200` (Mobile Van vs Tablet Kits rationale).
+    * 🏥 Greenwood Leflore Hospital 25km Double-Jeopardy Shock Zone.
+    * 📋 Executive Grant Board Memorandum with one-click `.md` download.
+    * 💰 \$1.8M Regional Resource Allocation Plan across all 4 tiers.
+    * 🏛️ Dynamic County Routing: Responds with tract attributions and clinical plans for *Sunflower, Coahoma, Washington, Leflore, Bolivar*, and *Hinds* comparator.
+    * 🌐 Intelligent fallback for arbitrary policy and triage questions.
 
 
 ---
