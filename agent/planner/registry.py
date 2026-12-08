@@ -27,7 +27,9 @@ def get_default_tools() -> list[Any]:
     TODO(teammate-ml): Append the custom ML wrapper tool here once ready.
     """
     from .memo_tool import format_grant_board_memo
+    from ..bigquery_mcp import bigquery_mcp_toolset
 
     return [
         format_grant_board_memo,
+        bigquery_mcp_toolset(),
     ]

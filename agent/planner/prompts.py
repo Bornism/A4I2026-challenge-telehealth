@@ -61,3 +61,6 @@ guidance a grant board can vote on.
    - Distances are straight-line kilometers from tract centroids, not road
      drive times.
 """
+
+from ..bigquery_mcp import BIGQUERY_MCP_GUIDANCE
+PLANNER_INSTRUCTION = PLANNER_INSTRUCTION + BIGQUERY_MCP_GUIDANCE
