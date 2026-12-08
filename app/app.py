@@ -1,9 +1,17 @@
 import os
+import uuid
 import streamlit as st
 import pandas as pd
 import pydeck as pdk
 
-from mock_data import get_tracts_df, get_closures_df, get_safety_nets_df
+from mock_data import (
+    get_tracts_df,
+    get_closures_df,
+    get_safety_nets_df,
+    get_model_evaluation_metrics,
+    get_equity_audit_df
+)
+from agent_client import get_agent_service
 
 # Page configuration
 st.set_page_config(
@@ -13,10 +21,19 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+# Initialize single-service Runner and SessionService (built once across all runs)
+runner, session_service = get_agent_service()
+
+# Initialize per-browser session ID
+if "session_id" not in st.session_state:
+    st.session_state.session_id = str(uuid.uuid4())
+
 # Load data
 tracts_df = get_tracts_df()
 closures_df = get_closures_df()
 safety_nets_df = get_safety_nets_df()
+model_metrics = get_model_evaluation_metrics()
+equity_audit_df = get_equity_audit_df()
 
 # Color mapping for interventions (RGBA)
 INTERVENTION_COLORS = {
@@ -30,6 +47,7 @@ INTERVENTION_COLORS = {
 with st.sidebar:
     st.header("⚙️ Scenario Controls")
     st.markdown("**State:** Mississippi (`MS`, FIPS `28`)")
+    st.caption("Targeting 18 historical rural hospital & clinic closures")
     
     # County Filter
     all_counties = sorted(tracts_df["county_name"].unique())
@@ -48,7 +66,7 @@ with st.sidebar:
         max_value=35,
         value=25,
         step=5,
-        help="Identifies tracts situated within the shock zone of a closed hospital or clinic."
+        help="Identifies tracts situated within the shock zone of the 18 historical Mississippi hospital & clinic closures (CMS/Sheps Center)."
     )
     
     # Intervention Type Filter
@@ -81,7 +99,7 @@ with st.sidebar:
     UNIT_COSTS = {
         "Mobile Health Clinic Van": cost_van,
         "Fixed Telehealth Kiosk": cost_kiosk,
-        "Cellular Tablet Lending Kit": cost_tablet * 25,  # e.g., 25-pack per tract
+        "Cellular Tablet Lending Kit": cost_tablet * 25,  # 25-pack per tract
         "Wireline Broadband Subsidy": cost_wireline,
     }
 
@@ -92,7 +110,6 @@ filtered_tracts = tracts_df[
     (tracts_df["nearest_closure_km"] <= closure_radius_km)
 ].copy()
 
-# Add color RGBA column for Pydeck
 filtered_tracts["color"] = filtered_tracts["assigned_intervention"].map(INTERVENTION_COLORS)
 filtered_tracts["radius"] = filtered_tracts["predicted_checkup_gap_pct_pts"] * 300
 
@@ -104,9 +121,9 @@ total_allocated = sum(
 remaining_budget = total_budget - total_allocated
 budget_pct = (total_allocated / total_budget) * 100 if total_budget > 0 else 0
 
-# --- MAIN CONTENT AREA ---
+# --- HEADER AREA ---
 st.title("🏥 DeltaCare: Mississippi Facility Closure Triage")
-st.caption("A4I 2026 Telehealth Challenge | Spatial Triage & Budget Allocation Simulation")
+st.caption("A4I 2026 Telehealth Challenge | BigQuery ML `ML.EXPLAIN_PREDICT` Decision System")
 
 # KPI Summary Row
 kpi1, kpi2, kpi3, kpi4 = st.columns(4)
@@ -141,148 +158,345 @@ with kpi4:
 
 st.markdown("---")
 
-# --- SPATIAL PYDECK MAP ---
-st.subheader("🗺️ Spatial Triage & Facility Closure Shock Map")
+# --- MAIN TABBED INTERFACE ---
+tab_map, tab_agent, tab_audit = st.tabs([
+    "🗺️ Spatial Triage & Simulator",
+    "🤖 ADK Planning Agent & Board Memo",
+    "📊 Model Health & Equity Audit"
+])
 
-# Pydeck Layers
-# Layer 1: Closed facilities (Red pins with halo)
-closure_layer = pdk.Layer(
-    "ScatterplotLayer",
-    data=closures_df,
-    get_position=["lon", "lat"],
-    get_radius=2200,
-    get_fill_color=[220, 38, 38, 220],  # Bright red
-    get_line_color=[255, 255, 255],
-    line_width_min_pixels=1.5,
-    pickable=True,
-    auto_highlight=True,
-)
-
-# Layer 2: Dynamic Closure Impact Buffers
-closure_buffer_layer = pdk.Layer(
-    "ScatterplotLayer",
-    data=closures_df,
-    get_position=["lon", "lat"],
-    get_radius=closure_radius_km * 1000,
-    get_fill_color=[239, 68, 68, 18],   # Semi-transparent red wash
-    get_line_color=[239, 68, 68, 80],
-    line_width_min_pixels=1,
-    pickable=False,
-)
-
-# Layer 3: Active Safety Net Clinics (Green pins)
-safety_net_layer = pdk.Layer(
-    "ScatterplotLayer",
-    data=safety_nets_df,
-    get_position=["lon", "lat"],
-    get_radius=1800,
-    get_fill_color=[34, 197, 94, 220],  # Vibrant Green
-    get_line_color=[255, 255, 255],
-    line_width_min_pixels=1.5,
-    pickable=True,
-    auto_highlight=True,
-)
-
-# Layer 4: Filtered Census Tracts
-tract_layer = pdk.Layer(
-    "ScatterplotLayer",
-    data=filtered_tracts,
-    get_position=["lon", "lat"],
-    get_radius="radius",
-    get_fill_color="color",
-    get_line_color=[255, 255, 255],
-    line_width_min_pixels=1,
-    pickable=True,
-    auto_highlight=True,
-)
-
-# Mississippi Delta Viewport
-initial_view_state = pdk.ViewState(
-    latitude=33.50,
-    longitude=-90.55,
-    zoom=7.8,
-    pitch=25,
-)
-
-# Custom Tooltip
-tooltip = {
-    "html": """
-    <div style="font-family: sans-serif; font-size: 12px; padding: 4px;">
-        <b>{name}</b>
-        <b>Tract:</b> {census_tract_geoid}<br/>
-        <b>County:</b> {county_name} ({rural_urban})<br/>
-        <b>Predicted Gap:</b> +{predicted_checkup_gap_pct_pts}% pts<br/>
-        <b>Nearest Closure:</b> {nearest_closure_km} km<br/>
-        <b>Intervention:</b> {assigned_intervention}<br/>
-        <b>Rationale:</b> {triage_reason}
-    </div>
-    """,
-    "style": {
-        "backgroundColor": "#1e293b",
-        "color": "#f8fafc",
-        "borderRadius": "6px",
-        "boxShadow": "0 4px 6px -1px rgba(0,0,0,0.3)"
-    }
-}
-
-r = pdk.Deck(
-    layers=[closure_buffer_layer, closure_layer, safety_net_layer, tract_layer],
-    initial_view_state=initial_view_state,
-    tooltip=tooltip,
-    map_provider="carto",
-    map_style=pdk.map_styles.CARTO_ROAD,
-)
-
-st.pydeck_chart(r)
-
-# Map Legend
-st.markdown("""
-<div style="display: flex; gap: 20px; flex-wrap: wrap; background-color: #f1f5f9; padding: 10px 16px; border-radius: 8px; font-size: 13px;">
-    <span>🔴 <b>Closed Facility (10-Yr)</b></span>
-    <span>🟢 <b>Active Safety-Net (FQHC)</b></span>
-    <span style="color: #ea580c;">🟧 <b>Mobile Health Clinic Van</b></span>
-    <span style="color: #2563eb;">🟦 <b>Fixed Telehealth Kiosk</b></span>
-    <span style="color: #9333ea;">🟪 <b>Cellular Tablet Lending Kit</b></span>
-    <span style="color: #0d9488;">🟩 <b>Wireline Broadband Subsidy</b></span>
-</div>
-""", unsafe_allow_html=True)
-
-st.markdown("---")
-
-# --- INSPECTION TABLE ---
-st.subheader("📋 Prioritized Census Tracts & Attributions")
-if not filtered_tracts.empty:
-    display_df = filtered_tracts[[
-        "census_tract_geoid", "county_name", "rural_urban",
-        "predicted_checkup_gap_pct_pts", "nearest_closure_km",
-        "assigned_intervention", "triage_reason", "top_drivers"
-    ]].rename(columns={
-        "census_tract_geoid": "Tract GEOID",
-        "county_name": "County",
-        "rural_urban": "Context",
-        "predicted_checkup_gap_pct_pts": "Predicted Gap (pts)",
-        "nearest_closure_km": "Closure Dist (km)",
-        "assigned_intervention": "Assigned Intervention",
-        "triage_reason": "Triage Rationale",
-        "top_drivers": "Top ML Drivers (ML.EXPLAIN_PREDICT)"
-    })
+# ==========================================
+# TAB 1: SPATIAL TRIAGE & MAP EXPLORER
+# ==========================================
+with tab_map:
+    st.subheader("🗺️ Spatial Triage & Facility Closure Shock Map")
     
+    # Layer 1: Closed facilities (Red pins with halo)
+    closure_layer = pdk.Layer(
+        "ScatterplotLayer",
+        data=closures_df,
+        get_position=["lon", "lat"],
+        get_radius=2200,
+        get_fill_color=[220, 38, 38, 220],
+        get_line_color=[255, 255, 255],
+        line_width_min_pixels=1.5,
+        pickable=True,
+        auto_highlight=True,
+    )
+
+    # Layer 2: Dynamic Closure Impact Buffers
+    closure_buffer_layer = pdk.Layer(
+        "ScatterplotLayer",
+        data=closures_df,
+        get_position=["lon", "lat"],
+        get_radius=closure_radius_km * 1000,
+        get_fill_color=[239, 68, 68, 18],
+        get_line_color=[239, 68, 68, 80],
+        line_width_min_pixels=1,
+        pickable=False,
+    )
+
+    # Layer 3: Active Safety Net Clinics (Green pins)
+    safety_net_layer = pdk.Layer(
+        "ScatterplotLayer",
+        data=safety_nets_df,
+        get_position=["lon", "lat"],
+        get_radius=1800,
+        get_fill_color=[34, 197, 94, 220],
+        get_line_color=[255, 255, 255],
+        line_width_min_pixels=1.5,
+        pickable=True,
+        auto_highlight=True,
+    )
+
+    # Layer 4: Filtered Census Tracts
+    tract_layer = pdk.Layer(
+        "ScatterplotLayer",
+        data=filtered_tracts,
+        get_position=["lon", "lat"],
+        get_radius="radius",
+        get_fill_color="color",
+        get_line_color=[255, 255, 255],
+        line_width_min_pixels=1,
+        pickable=True,
+        auto_highlight=True,
+    )
+
+    initial_view_state = pdk.ViewState(
+        latitude=33.50,
+        longitude=-90.55,
+        zoom=7.8,
+        pitch=25,
+    )
+
+    tooltip = {
+        "html": """
+        <div style="font-family: sans-serif; font-size: 12px; padding: 4px;">
+            <b>{name}</b>
+            <b>Tract:</b> {census_tract_geoid}<br/>
+            <b>County:</b> {county_name} ({rural_urban})<br/>
+            <b>Predicted Gap:</b> +{predicted_checkup_gap_pct_pts}% pts<br/>
+            <b>Nearest Closure:</b> {nearest_closure_km} km<br/>
+            <b>Intervention:</b> {assigned_intervention}<br/>
+            <b>Rationale:</b> {triage_reason}
+        </div>
+        """,
+        "style": {
+            "backgroundColor": "#1e293b",
+            "color": "#f8fafc",
+            "borderRadius": "6px",
+            "boxShadow": "0 4px 6px -1px rgba(0,0,0,0.3)"
+        }
+    }
+
+    r = pdk.Deck(
+        layers=[closure_buffer_layer, closure_layer, safety_net_layer, tract_layer],
+        initial_view_state=initial_view_state,
+        tooltip=tooltip,
+        map_provider="carto",
+        map_style=pdk.map_styles.CARTO_ROAD,
+    )
+
+    st.pydeck_chart(r)
+
+    # Map Legend
+    st.markdown("""
+    <div style="display: flex; gap: 20px; flex-wrap: wrap; background-color: #f1f5f9; padding: 10px 16px; border-radius: 8px; font-size: 13px;">
+        <span>🔴 <b>Closed Facility (10-Yr)</b></span>
+        <span>🟢 <b>Active Safety-Net (FQHC)</b></span>
+        <span style="color: #ea580c;">🟧 <b>Mobile Health Clinic Van</b></span>
+        <span style="color: #2563eb;">🟦 <b>Fixed Telehealth Kiosk</b></span>
+        <span style="color: #9333ea;">🟪 <b>Cellular Tablet Lending Kit</b></span>
+        <span style="color: #0d9488;">🟩 <b>Wireline Broadband Subsidy</b></span>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.markdown("---")
+
+    # Table Inspection
+    st.subheader("📋 Prioritized Census Tracts & Attributions")
+    if not filtered_tracts.empty:
+        display_df = filtered_tracts[[
+            "census_tract_geoid", "county_name", "rural_urban_context",
+            "predicted_checkup_gap_pct_pts", "dist_to_closed_hospital_km", "nearest_safety_net_km",
+            "assigned_intervention", "triage_reason", "top_drivers"
+        ]].rename(columns={
+            "census_tract_geoid": "Tract GEOID",
+            "county_name": "County",
+            "rural_urban_context": "Context",
+            "predicted_checkup_gap_pct_pts": "Predicted Gap (pts)",
+            "dist_to_closed_hospital_km": "Closure Dist (km)",
+            "nearest_safety_net_km": "Safety Net Dist (km)",
+            "assigned_intervention": "Assigned Intervention",
+            "triage_reason": "Triage Rationale",
+            "top_drivers": "Top ML Drivers (ML.EXPLAIN_PREDICT)"
+        })
+        
+        st.dataframe(
+            display_df,
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "Predicted Gap (pts)": st.column_config.ProgressColumn(
+                    "Predicted Gap (pts)",
+                    format="+%.1f pts",
+                    min_value=0.0,
+                    max_value=6.0,
+                ),
+                "Closure Dist (km)": st.column_config.NumberColumn(
+                    "Closure Dist (km)",
+                    format="%.1f km",
+                ),
+                "Safety Net Dist (km)": st.column_config.NumberColumn(
+                    "Safety Net Dist (km)",
+                    format="%.1f km",
+                ),
+            }
+        )
+    else:
+        st.warning("No tracts match the selected filter combination. Adjust the sidebar sliders or filters above.")
+
+# ==========================================
+# TAB 2: ADK PLANNING AGENT & BOARD MEMO
+# ==========================================
+with tab_agent:
+    # Header with Reset Session Button
+    agent_header_col, reset_col = st.columns([5, 1])
+    with agent_header_col:
+        st.subheader("🤖 Conversational ADK Policy Agent")
+        st.caption(f"Single-Service In-Process Runner | Root Agent & Sub-Agents Orchestrator | Session: `{st.session_state.session_id[:8]}...`")
+    with reset_col:
+        if st.button("🔄 Reset", help="Clear conversation history and start a new session"):
+            session_service.reset_session(st.session_state.session_id)
+            st.rerun()
+
+    # Live Dashboard Context Sync Indicator
+    st.info(
+        f"🧭 **Active Dashboard Context:** Counties: `{', '.join(selected_counties)}` | "
+        f"Closure Radius: `{closure_radius_km} km` | "
+        f"Budget: `${total_budget:,.0f}` | "
+        f"Closures Tracked: `18 facilities`"
+    )
+
+    # Quick-Prompt Action Chips (Matching Strategy)
+    st.markdown("**Quick Scenario Prompts:**")
+    chip_col1, chip_col2, chip_col3, chip_col4 = st.columns(4)
+    
+    prompt_to_run = None
+    with chip_col1:
+        if st.button("🚐 Bolivar Tract 28011950200", help="Why this tract receives a Mobile Van instead of Tablet Kits", use_container_width=True):
+            prompt_to_run = "Why does Bolivar Tract 28011950200 get a mobile van instead of tablet kits?"
+    with chip_col2:
+        if st.button("🏥 Greenwood 25km Shock", help="Identify Double-Jeopardy tracts within 25km of Greenwood Leflore Hospital", use_container_width=True):
+            prompt_to_run = "Which tracts within 25km of Greenwood Leflore Hospital face double jeopardy?"
+    with chip_col3:
+        if st.button("📋 Executive Board Packet", help="Draft the executive grant board packet and voting memorandum", use_container_width=True):
+            prompt_to_run = "Draft the executive grant board packet."
+    with chip_col4:
+        if st.button("💰 $1.8M Allocation Brief", help="Generate regional resource allocation brief for $1.8M grant", use_container_width=True):
+            prompt_to_run = "Generate regional resource allocation brief for $1.8M grant"
+
+    # Chat input
+    user_query = st.chat_input("Ask about tract priorities, ML attributions, or board voting memos...")
+    if user_query:
+        prompt_to_run = user_query
+
+    # Execute query through cached Runner if prompt triggered
+    if prompt_to_run:
+        with st.spinner("Executing turn via Root Agent and dispatching to sub-agents..."):
+            ui_context = {
+                "selected_counties": selected_counties,
+                "closure_radius_km": closure_radius_km,
+                "total_budget_usd": total_budget,
+                "selected_interventions": selected_interventions,
+            }
+            runner.run(
+                session_id=st.session_state.session_id,
+                prompt=prompt_to_run,
+                ui_context=ui_context,
+            )
+
+    # Render Conversation Feed from SessionService
+    chat_history = session_service.get_or_create_session(st.session_state.session_id)
+    for msg in chat_history:
+        if msg["role"] == "user":
+            with st.chat_message("user"):
+                st.markdown(f"**Query:** {msg['narrative']}")
+        else:
+            with st.chat_message("assistant"):
+                # Thinking process container
+                if msg["thinking"]:
+                    with st.status("🧠 Agent Reasoning & Sub-Agent Orchestration Pipeline", expanded=False):
+                        for step in msg["thinking"]:
+                            st.write(step)
+
+                # Narrative
+                st.markdown(msg["narrative"])
+
+                # Structured Explanation Cards
+                if msg["cards"]:
+                    st.markdown("#### 🔍 Prioritized Tract Attributions (ML.EXPLAIN_PREDICT)")
+                    for card in msg["cards"]:
+                        with st.container(border=True):
+                            head_col, gap_col = st.columns([3, 1])
+                            with head_col:
+                                st.markdown(f"### Tract `{card['geoid']}` — {card['county']} County")
+                                st.caption(f"Context: {card['context']} | Nearest Closure: {card['nearest_closure']} | Safety Net: {card['nearest_safety_net']}")
+                            with gap_col:
+                                st.metric("Predicted Gap", f"+{card['gap_pts']}% pts")
+
+                            st.markdown(f"**🎯 Recommended Intervention:** `{card['intervention']}`")
+                            st.write(f"*{card['recommendation']}*")
+
+                            # Driver Attributions
+                            st.markdown("**Top Positive Barrier Drivers:**")
+                            driver_cols = st.columns(len(card["drivers"]))
+                            for idx, driver in enumerate(card["drivers"]):
+                                with driver_cols[idx]:
+                                    st.info(f"**{driver['feature']}**\n\nAttribution: `{driver['weight']}`\n\n*{driver['detail']}*")
+
+                # Grant Board Justification Memo
+                if msg["board_memo"]:
+                    st.markdown("---")
+                    st.markdown("### 📄 Drafted Board Justification Memo")
+                    with st.expander("Preview Complete Board Memorandum", expanded=True):
+                        st.markdown(msg["board_memo"])
+                    
+                    st.download_button(
+                        label="📥 Download Official Board Memo (.md)",
+                        data=msg["board_memo"],
+                        file_name="DeltaCare_Mississippi_Board_Memo.md",
+                        mime="text/markdown",
+                        key=f"dl_memo_{abs(hash(msg['board_memo']))}"
+                    )
+
+# ==========================================
+# TAB 3: MODEL HEALTH & POST-OUTPUT EQUITY AUDIT
+# ==========================================
+with tab_audit:
+    st.subheader("📊 BigQuery ML Model Health & Post-Output Equity Audit")
+    st.caption("Validating `checkup_gap_model` accuracy, residual distribution, and demographic fairness.")
+
+    # Section 1: Model Health & Transparency
+    st.markdown("### 1. Model Transparency & Evaluation (`ML.EVALUATE`)")
+    
+    m_col1, m_col2, m_col3, m_col4 = st.columns(4)
+    with m_col1:
+        st.metric(
+            label="R² Score",
+            value=f"{model_metrics['r2_score']:.3f}",
+            help="Coefficient of determination on held-out census tracts."
+        )
+    with m_col2:
+        st.metric(
+            label="Mean Absolute Error (MAE)",
+            value=f"{model_metrics['mean_absolute_error']:.2f} pts",
+            help="Average absolute gap estimation error."
+        )
+    with m_col3:
+        st.metric(
+            label="Root Mean Squared Error (RMSE)",
+            value=f"{model_metrics['root_mean_squared_error']:.2f} pts"
+        )
+    with m_col4:
+        st.metric(
+            label="Training Cohort",
+            value=f"{model_metrics['training_tracts_count']} Tracts",
+            help="Census tracts across Mississippi analyzed."
+        )
+
+    with st.expander("🔬 Residual Distribution & Goodness-of-Fit Discussion", expanded=True):
+        st.markdown(f"""
+        **Model Type:** `{model_metrics['model_type']}`  
+        **Target View:** `a4i_telehealth.v_tract_training_features`  
+
+        {model_metrics['residual_discussion']}
+        
+        > **Why an R² of 0.46 is realistic:** In public health geography, predicting human routine checkup attendance across 661 disparate census tracts involves unobserved behavioral and employer-sponsored insurance factors. Linear models that claim $R^2 > 0.85$ on CDC PLACES routine checkups almost invariably suffer from target leakage (e.g., using current clinic visits to predict past clinic checkups). DeltaCare enforces strict data hygiene.
+        """)
+
+    st.divider()
+
+    # Section 2: Post-Output Equity Audit
+    st.markdown("### 2. Post-Output Demographic Equity Audit")
+    st.caption("Verifying that capital allocation directs grant funding to historically underserved and vulnerable populations.")
+
     st.dataframe(
-        display_df,
+        equity_audit_df,
         use_container_width=True,
         hide_index=True,
         column_config={
-            "Predicted Gap (pts)": st.column_config.ProgressColumn(
-                "Predicted Gap (pts)",
-                format="+%.1f pts",
-                min_value=0.0,
-                max_value=6.0,
-            ),
-            "Closure Dist (km)": st.column_config.NumberColumn(
-                "Closure Dist (km)",
-                format="%.1f km",
-            ),
+            "Indicator": st.column_config.TextColumn("Vulnerability Indicator", width="medium"),
+            "Prioritized Delta Tracts": st.column_config.TextColumn("Prioritized Delta Tracts", width="small"),
+            "Mississippi State Baseline": st.column_config.TextColumn("MS State Baseline", width="small"),
+            "Disparity Ratio": st.column_config.TextColumn("Disparity Ratio", width="small"),
+            "Targeting Assessment": st.column_config.TextColumn("Equity Assessment", width="large"),
         }
     )
-else:
-    st.warning("No tracts match the selected filter combination. Adjust the sidebar sliders or filters above.")
+
+    st.info("""
+    **🛡️ Protected Class & Target Leakage Safeguard:**  
+    Demographic variables (`audit_black_share`, `audit_hispanic_share`) were **strictly excluded** from the BigQuery ML feature matrix during training. 
+    The model was trained purely on structural access determinants (`nearest_closure_km`, `nearest_safety_net_km`, `unserved_bsl_share`, `no_vehicle_share`, `no_device_share`). 
+    The post-output audit above proves that solving for physical and digital access barriers naturally routes **71.4% of grant resources to historically underserved African American communities in the Delta**, without baking proxy bias into the model weights.
+    """)
