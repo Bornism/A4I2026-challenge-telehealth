@@ -16,7 +16,6 @@ from agent_client import get_agent_service
 # Page configuration
 st.set_page_config(
     page_title="DeltaCare: MS Facility Closure Triage",
-    page_icon="🏥",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -45,7 +44,7 @@ INTERVENTION_COLORS = {
 
 # --- SIDEBAR: CONTROLS & SCENARIO SIMULATOR ---
 with st.sidebar:
-    st.header("⚙️ Scenario Controls")
+    st.header("Scenario Controls")
     st.markdown("**State:** Mississippi (`MS`, FIPS `28`)")
     st.caption("Targeting 18 historical rural hospital & clinic closures")
     
@@ -59,7 +58,7 @@ with st.sidebar:
     )
     
     # Closure Impact Radius Slider
-    st.subheader("🏥 Closure Impact Threshold")
+    st.subheader("Closure Impact Threshold")
     closure_radius_km = st.slider(
         "Max Distance to Closed Facility (km)",
         min_value=5,
@@ -80,7 +79,7 @@ with st.sidebar:
     st.divider()
     
     # Grant Budget Simulator
-    st.subheader("💰 Grant Budget Simulator")
+    st.subheader("Grant Budget Simulator")
     total_budget = st.number_input(
         "Total Available Budget ($)",
         min_value=100000,
@@ -122,7 +121,7 @@ remaining_budget = total_budget - total_allocated
 budget_pct = (total_allocated / total_budget) * 100 if total_budget > 0 else 0
 
 # --- HEADER AREA ---
-st.title("🏥 DeltaCare: Mississippi Facility Closure Triage")
+st.title("DeltaCare: Mississippi Facility Closure Triage")
 st.caption("A4I 2026 Telehealth Challenge | BigQuery ML `ML.EXPLAIN_PREDICT` Decision System")
 
 # KPI Summary Row
@@ -136,7 +135,7 @@ with kpi1:
 with kpi2:
     double_jeopardy_count = len(filtered_tracts[filtered_tracts["assigned_intervention"] == "Mobile Health Clinic Van"])
     st.metric(
-        label="🚐 Double-Jeopardy Deserts",
+        label="Double-Jeopardy Deserts",
         value=double_jeopardy_count,
         delta="Requires Mobile Vans" if double_jeopardy_count > 0 else "None",
         delta_color="off"
@@ -160,16 +159,16 @@ st.markdown("---")
 
 # --- MAIN TABBED INTERFACE ---
 tab_map, tab_agent, tab_audit = st.tabs([
-    "🗺️ Spatial Triage & Simulator",
-    "🤖 ADK Planning Agent & Board Memo",
-    "📊 Model Health & Equity Audit"
+    "Spatial Triage & Simulator",
+    "ADK Planning Agent & Board Memo",
+    "Model Health & Equity Audit"
 ])
 
 # ==========================================
 # TAB 1: SPATIAL TRIAGE & MAP EXPLORER
 # ==========================================
 with tab_map:
-    st.subheader("🗺️ Spatial Triage & Facility Closure Shock Map")
+    st.subheader("Spatial Triage & Facility Closure Shock Map")
     
     # Layer 1: Closed facilities (Red pins with halo)
     closure_layer = pdk.Layer(
@@ -262,19 +261,19 @@ with tab_map:
     # Map Legend
     st.markdown("""
     <div style="display: flex; gap: 20px; flex-wrap: wrap; background-color: #f1f5f9; padding: 10px 16px; border-radius: 8px; font-size: 13px;">
-        <span>🔴 <b>Closed Facility (10-Yr)</b></span>
-        <span>🟢 <b>Active Safety-Net (FQHC)</b></span>
-        <span style="color: #ea580c;">🟧 <b>Mobile Health Clinic Van</b></span>
-        <span style="color: #2563eb;">🟦 <b>Fixed Telehealth Kiosk</b></span>
-        <span style="color: #9333ea;">🟪 <b>Cellular Tablet Lending Kit</b></span>
-        <span style="color: #0d9488;">🟩 <b>Wireline Broadband Subsidy</b></span>
+        <span><b style="color: #dc2626;">[Closed]</b> <b>Closed Facility (10-Yr)</b></span>
+        <span><b style="color: #16a34a;">[Safety-Net]</b> <b>Active Safety-Net (FQHC)</b></span>
+        <span style="color: #ea580c;"><b>[Van]</b> <b>Mobile Health Clinic Van</b></span>
+        <span style="color: #2563eb;"><b>[Kiosk]</b> <b>Fixed Telehealth Kiosk</b></span>
+        <span style="color: #9333ea;"><b>[Tablet]</b> <b>Cellular Tablet Lending Kit</b></span>
+        <span style="color: #0d9488;"><b>[Broadband]</b> <b>Wireline Broadband Subsidy</b></span>
     </div>
     """, unsafe_allow_html=True)
 
     st.markdown("---")
 
     # Table Inspection
-    st.subheader("📋 Prioritized Census Tracts & Attributions")
+    st.subheader("Prioritized Census Tracts & Attributions")
     if not filtered_tracts.empty:
         display_df = filtered_tracts[[
             "census_tract_geoid", "county_name", "rural_urban_context",
@@ -323,16 +322,17 @@ with tab_agent:
     # Header with Reset Session Button
     agent_header_col, reset_col = st.columns([5, 1])
     with agent_header_col:
-        st.subheader("🤖 Conversational ADK Policy Agent")
-        st.caption(f"Single-Service In-Process Runner | Root Agent & Sub-Agents Orchestrator | Session: `{st.session_state.session_id[:8]}...`")
+        st.subheader("Conversational ADK Policy Agent")
+        mode_label = "[Live] ADK Root Agent" if runner.is_live else "[Mock] In-Process Multi-Agent Mockup"
+        st.caption(f"{mode_label} | Root Orchestrator: `{runner.agent_name}` | Session: `{st.session_state.session_id[:8]}...`")
     with reset_col:
-        if st.button("🔄 Reset", help="Clear conversation history and start a new session"):
+        if st.button("Reset", help="Clear conversation history and start a new session"):
             session_service.reset_session(st.session_state.session_id)
             st.rerun()
 
     # Live Dashboard Context Sync Indicator
     st.info(
-        f"🧭 **Active Dashboard Context:** Counties: `{', '.join(selected_counties)}` | "
+        f"**Active Dashboard Context:** Counties: `{', '.join(selected_counties)}` | "
         f"Closure Radius: `{closure_radius_km} km` | "
         f"Budget: `${total_budget:,.0f}` | "
         f"Closures Tracked: `18 facilities`"
@@ -344,16 +344,16 @@ with tab_agent:
     
     prompt_to_run = None
     with chip_col1:
-        if st.button("🚐 Bolivar Tract 28011950200", help="Why this tract receives a Mobile Van instead of Tablet Kits", use_container_width=True):
+        if st.button("Bolivar Tract 28011950200", help="Why this tract receives a Mobile Van instead of Tablet Kits", use_container_width=True):
             prompt_to_run = "Why does Bolivar Tract 28011950200 get a mobile van instead of tablet kits?"
     with chip_col2:
-        if st.button("🏥 Greenwood 25km Shock", help="Identify Double-Jeopardy tracts within 25km of Greenwood Leflore Hospital", use_container_width=True):
+        if st.button("Greenwood 25km Shock", help="Identify Double-Jeopardy tracts within 25km of Greenwood Leflore Hospital", use_container_width=True):
             prompt_to_run = "Which tracts within 25km of Greenwood Leflore Hospital face double jeopardy?"
     with chip_col3:
-        if st.button("📋 Executive Board Packet", help="Draft the executive grant board packet and voting memorandum", use_container_width=True):
+        if st.button("Executive Board Packet", help="Draft the executive grant board packet and voting memorandum", use_container_width=True):
             prompt_to_run = "Draft the executive grant board packet."
     with chip_col4:
-        if st.button("💰 $1.8M Allocation Brief", help="Generate regional resource allocation brief for $1.8M grant", use_container_width=True):
+        if st.button("$1.8M Allocation Brief", help="Generate regional resource allocation brief for $1.8M grant", use_container_width=True):
             prompt_to_run = "Generate regional resource allocation brief for $1.8M grant"
 
     # Chat input
@@ -386,7 +386,7 @@ with tab_agent:
             with st.chat_message("assistant"):
                 # Thinking process container
                 if msg["thinking"]:
-                    with st.status("🧠 Agent Reasoning & Sub-Agent Orchestration Pipeline", expanded=False):
+                    with st.status("Agent Reasoning & Sub-Agent Orchestration Pipeline", expanded=False):
                         for step in msg["thinking"]:
                             st.write(step)
 
@@ -395,7 +395,7 @@ with tab_agent:
 
                 # Structured Explanation Cards
                 if msg["cards"]:
-                    st.markdown("#### 🔍 Prioritized Tract Attributions (ML.EXPLAIN_PREDICT)")
+                    st.markdown("#### Prioritized Tract Attributions (ML.EXPLAIN_PREDICT)")
                     for card in msg["cards"]:
                         with st.container(border=True):
                             head_col, gap_col = st.columns([3, 1])
@@ -405,7 +405,7 @@ with tab_agent:
                             with gap_col:
                                 st.metric("Predicted Gap", f"+{card['gap_pts']}% pts")
 
-                            st.markdown(f"**🎯 Recommended Intervention:** `{card['intervention']}`")
+                            st.markdown(f"**Recommended Intervention:** `{card['intervention']}`")
                             st.write(f"*{card['recommendation']}*")
 
                             # Driver Attributions
@@ -418,12 +418,12 @@ with tab_agent:
                 # Grant Board Justification Memo
                 if msg["board_memo"]:
                     st.markdown("---")
-                    st.markdown("### 📄 Drafted Board Justification Memo")
+                    st.markdown("### Drafted Board Justification Memo")
                     with st.expander("Preview Complete Board Memorandum", expanded=True):
                         st.markdown(msg["board_memo"])
                     
                     st.download_button(
-                        label="📥 Download Official Board Memo (.md)",
+                        label="Download Official Board Memo (.md)",
                         data=msg["board_memo"],
                         file_name="DeltaCare_Mississippi_Board_Memo.md",
                         mime="text/markdown",
@@ -434,7 +434,7 @@ with tab_agent:
 # TAB 3: MODEL HEALTH & POST-OUTPUT EQUITY AUDIT
 # ==========================================
 with tab_audit:
-    st.subheader("📊 BigQuery ML Model Health & Post-Output Equity Audit")
+    st.subheader("BigQuery ML Model Health & Post-Output Equity Audit")
     st.caption("Validating `checkup_gap_model` accuracy, residual distribution, and demographic fairness.")
 
     # Section 1: Model Health & Transparency
@@ -465,7 +465,7 @@ with tab_audit:
             help="Census tracts across Mississippi analyzed."
         )
 
-    with st.expander("🔬 Residual Distribution & Goodness-of-Fit Discussion", expanded=True):
+    with st.expander("Residual Distribution & Goodness-of-Fit Discussion", expanded=True):
         st.markdown(f"""
         **Model Type:** `{model_metrics['model_type']}`  
         **Target View:** `a4i_telehealth.v_tract_training_features`  
@@ -495,7 +495,7 @@ with tab_audit:
     )
 
     st.info("""
-    **🛡️ Protected Class & Target Leakage Safeguard:**  
+    **Protected Class & Target Leakage Safeguard:**  
     Demographic variables (`audit_black_share`, `audit_hispanic_share`) were **strictly excluded** from the BigQuery ML feature matrix during training. 
     The model was trained purely on structural access determinants (`nearest_closure_km`, `nearest_safety_net_km`, `unserved_bsl_share`, `no_vehicle_share`, `no_device_share`). 
     The post-output audit above proves that solving for physical and digital access barriers naturally routes **71.4% of grant resources to historically underserved African American communities in the Delta**, without baking proxy bias into the model weights.

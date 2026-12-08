@@ -1,0 +1,2 @@
+# Root requirements forwarding to app/requirements.txt
+-r app/requirements.txt
