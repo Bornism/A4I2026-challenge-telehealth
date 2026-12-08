@@ -12,7 +12,10 @@ import pandas as pd
 import streamlit as st
 from google.cloud import bigquery
 
-from . import mock_data
+try:
+    from . import mock_data
+except (ImportError, ValueError):
+    import mock_data
 
 logger = logging.getLogger(__name__)
 

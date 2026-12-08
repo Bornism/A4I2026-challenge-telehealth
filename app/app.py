@@ -189,11 +189,12 @@ with kpi2:
         delta_color="off"
     )
 with kpi3:
+    runner_name = getattr(runner, "agent_name", "deltacare_planner")
     if is_agent_mode:
         st.metric(
             label="Optimization Engine",
             value="Knapsack MILP",
-            help=f"Optimized by Root Agent ({runner.agent_name}) under ${total_budget:,.0f} budget"
+            help=f"Optimized by Root Agent ({runner_name}) under ${total_budget:,.0f} budget"
         )
     else:
         st.metric(
@@ -226,8 +227,9 @@ with tab_map:
     st.subheader("Spatial Triage & Facility Closure Shock Map")
 
     if agent_funded_tracts:
+        runner_name = getattr(runner, "agent_name", "deltacare_planner")
         st.info(
-            f"**Active Agent Plan Orchestrated:** Root Agent `{runner.agent_name}` prioritized "
+            f"**Active Agent Plan Orchestrated:** Root Agent `{runner_name}` prioritized "
             f"**{len(agent_funded_tracts)} tracts** based on BigQuery ML barrier attributions."
         )
         col_mode, col_btn = st.columns([4, 1])
@@ -420,8 +422,10 @@ with tab_agent:
     agent_header_col, reset_col = st.columns([5, 1])
     with agent_header_col:
         st.subheader("Conversational ADK Policy Agent")
-        mode_label = "[Live] ADK Root Agent" if runner.is_live else "[Mock] In-Process Multi-Agent Mockup"
-        st.caption(f"{mode_label} | Root Orchestrator: `{runner.agent_name}` | Session: `{st.session_state.session_id[:8]}...`")
+        is_live = getattr(runner, "is_live", False)
+        runner_name = getattr(runner, "agent_name", "deltacare_planner")
+        mode_label = "[Live] ADK Root Agent" if is_live else "[Mock] In-Process Multi-Agent Mockup"
+        st.caption(f"{mode_label} | Root Orchestrator: `{runner_name}` | Session: `{st.session_state.session_id[:8]}...`")
     with reset_col:
         if st.button("Reset", help="Clear conversation history and start a new session"):
             session_service.reset_session(st.session_state.session_id)
