@@ -20,16 +20,13 @@ def get_default_sub_agents() -> list[Any]:
 
 
 def get_default_tools() -> list[Any]:
-    """Return tools and MCP toolsets attached directly to the main planner.
-
-    TODO(teammate-mcp): Append the Google-managed MCP server toolset here
-    (e.g., `McpToolset(connection_params=StreamableHTTPConnectionParams(...))`).
-    TODO(teammate-ml): Append the custom ML wrapper tool here once ready.
-    """
-    from .memo_tool import format_grant_board_memo
+    """Return tools and MCP toolsets attached directly to the main planner."""
     from ..bigquery_mcp import bigquery_mcp_toolset
+    from .memo_tool import format_grant_board_memo
+    from .model_eval_tool import get_model_evaluation
 
     return [
         format_grant_board_memo,
+        get_model_evaluation,
         bigquery_mcp_toolset(),
     ]

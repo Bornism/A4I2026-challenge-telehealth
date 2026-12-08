@@ -67,6 +67,14 @@ class InMemorySessionService:
         self.get_or_create_session(session_id)
 
 
+def _has_live_genai_credentials() -> bool:
+    """Return True when Gemini API key or Vertex AI ADC mode is configured."""
+    if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"):
+        return True
+    use_vertex = os.environ.get("GOOGLE_GENAI_USE_VERTEXAI", "").strip().lower()
+    return use_vertex in ("1", "true", "yes")
+
+
 class TriageAgentRunner:
     """
     Agent Runner that dispatches prompts to policy models and ML.EXPLAIN_PREDICT
@@ -78,34 +86,11 @@ class TriageAgentRunner:
         self.mode = os.environ.get("AGENT_MODE", mode)
         self.root_agent = root_agent
         self._live_runner: Optional[Any] = None
-        self._init_live_runner()
-
-    @property
-    def is_live(self) -> bool:
-        return self._live_runner is not None
-
-    @property
-    def agent_name(self) -> str:
-        if self.root_agent and hasattr(self.root_agent, "name"):
-            return str(self.root_agent.name)
-        return "deltacare_planner"
-
-    def _should_use_live(self) -> bool:
-        if self.mode == "mock":
-            return False
-        if not (PlannerSessionRunner and self.root_agent):
-            return False
-        has_vertex = os.environ.get("GOOGLE_GENAI_USE_VERTEXAI", "").lower() in ("true", "1", "yes")
-        has_key = bool(os.environ.get("GEMINI_API_KEY"))
-        return has_vertex or has_key
-
-    def _init_live_runner(self) -> None:
-        if not self._should_use_live():
-            return
-        try:
-            self._live_runner = PlannerSessionRunner(agent=self.root_agent)
-        except Exception:
-            self._live_runner = None
+        if PlannerSessionRunner and _has_live_genai_credentials():
+            try:
+                self._live_runner = PlannerSessionRunner()
+            except Exception:
+                self._live_runner = None
 
     def run(
         self,
@@ -127,8 +112,8 @@ class TriageAgentRunner:
         }
         self.session_service.append_turn(session_id, user_turn)
 
-        # Attempt live ADK root agent execution if available
-        if self._live_runner:
+        # Attempt live ADK runner if credentials and live runner are active
+        if self._live_runner and _has_live_genai_credentials():
             try:
                 live_res: PlannerTurnResult = self._live_runner.ask(
                     prompt,
