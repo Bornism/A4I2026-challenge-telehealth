@@ -229,7 +229,8 @@ r = pdk.Deck(
     layers=[closure_buffer_layer, closure_layer, safety_net_layer, tract_layer],
     initial_view_state=initial_view_state,
     tooltip=tooltip,
-    map_style="carto_positron",
+    map_provider="carto",
+    map_style=pdk.map_styles.CARTO_ROAD,
 )
 
 st.pydeck_chart(r)
