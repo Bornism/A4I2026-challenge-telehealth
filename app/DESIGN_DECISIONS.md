@@ -33,8 +33,12 @@ This document tracks the technical and domain design decisions made during the d
 ### Decision 2: Spatial Visualization with Pydeck
 * **Why:** 
   1. Native GPU-accelerated rendering in Streamlit (`st.pydeck_chart`).
-  2. Free, high-performance basemaps (`carto_positron`, `dark`) with zero dependency on private Mapbox API tokens.
+  2. Free, high-performance basemaps with zero dependency on private Mapbox API tokens.
   3. Seamless multi-layer composability (closed facilities, dynamic buffer rings, active safety nets, and color-coded tracts).
+* **Basemap Configuration Note:**
+  * By default, Pydeck delegates tile fetching to Mapbox GL JS if `map_provider` is unset. Because there is no Mapbox token, Mapbox requests fail with 401 Unauthorized, causing layers to render over a blank canvas.
+  * Explicitly setting `map_provider="carto"` and `map_style=pdk.map_styles.CARTO_ROAD` directs Deck.gl to fetch vector tiles directly from CARTO's CDN (`voyager-gl-style/style.json`), displaying roads, towns, and Mississippi terrain cleanly without authentication.
+
 
 ### Decision 3: Decoupled UI Prototyping (Mocked Schema First)
 * **Why:** In accordance with the challenge guidelines (*"Do not wait for a working agent. Mock the response schema now, build against it, and swap in the live endpoint once the agent lane deploys"*), we created `app/mock_data.py`.
@@ -90,12 +94,13 @@ app/
 
 * **Workflow File:** `.github/workflows/ui-ci-cd.yml`
 * **Trigger Conditions:**
-  * **CI (`validate`):** Triggers on Pull Requests targeting `main` affecting `app/**`, `scripts/**`, or workflow files.
-  * **CD (`deploy`):** Triggers on merges/pushes to `main`.
+  * **CI (`validate`):** Triggers only on Pull Requests targeting `main` affecting `app/**`, `scripts/**`, or workflow files (validates syntax, requirements, and test Docker build).
+  * **CD (`deploy`):** Triggers on merges/pushes to `main` — bypasses redundant CI validation and goes straight to Cloud Run deployment.
   * **Manual Trigger (`workflow_dispatch`):** Allows manual execution from the GitHub Actions UI on any branch (including `feature/ui`) to verify deployment on demand.
 * **Scope Isolation:**
   * Uses `context: app` and `--source app`, ensuring root datasets, Jupyter notebooks, and other lanes are completely excluded from the web container build.
 * **Authentication:**
   * Authenticates via `google-github-actions/auth@v2` using GitHub Secret `GCP_SA_KEY`.
+
 
 

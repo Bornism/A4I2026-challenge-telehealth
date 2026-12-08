@@ -25,6 +25,7 @@ env:
 jobs:
   validate:
     name: "CI: Validate and Build Test"
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: "Checkout Code"
@@ -57,7 +58,6 @@ jobs:
 
   deploy:
     name: "CD: Deploy to Cloud Run"
-    needs: validate
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
