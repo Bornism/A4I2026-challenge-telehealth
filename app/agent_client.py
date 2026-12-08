@@ -5,18 +5,29 @@ are instantiated once at the container process level and cached via Streamlit.
 """
 
 import os
+import sys
 import uuid
+import json
+from pathlib import Path
 import streamlit as st
 from typing import Dict, Any, List, Optional
 
+# Ensure repo root and app dir are in sys.path so 'agent' can be imported anywhere
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_APP_DIR = Path(__file__).resolve().parent
+for _p in (_REPO_ROOT, _APP_DIR):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
-import json
 try:
+    from agent.agent import root_agent
     from agent.planner.memo_tool import format_grant_board_memo
-    from agent.planner.runner import PlannerSessionRunner
+    from agent.planner.runner import PlannerSessionRunner, PlannerTurnResult
 except ImportError:
+    root_agent = None
     format_grant_board_memo = None
     PlannerSessionRunner = None
+    PlannerTurnResult = None
 
 
 class InMemorySessionService:
@@ -33,7 +44,7 @@ class InMemorySessionService:
                 {
                     "role": "assistant",
                     "narrative": (
-                        "👋 **Welcome to DeltaCare Agent.** I assist state health boards and regional planners in allocating "
+                        "**Welcome to DeltaCare Agent.** I assist state health boards and regional planners in allocating "
                         "telehealth and mobile clinic funding following rural hospital closures.\n\n"
                         "Select a quick scenario below or ask any custom question about specific census tracts, barrier drivers, "
                         "or funding justifications."
@@ -67,11 +78,13 @@ def _has_live_genai_credentials() -> bool:
 class TriageAgentRunner:
     """
     Agent Runner that dispatches prompts to policy models and ML.EXPLAIN_PREDICT
-    attributions. Built once and shared across all sessions.
+    attributions. Built once and shared across all sessions. Connects to the
+    root DeltaCare ADK orchestrator agent (agent.agent.root_agent).
     """
-    def __init__(self, session_service: InMemorySessionService, mode: str = "mock"):
+    def __init__(self, session_service: InMemorySessionService, mode: str = "auto"):
         self.session_service = session_service
         self.mode = os.environ.get("AGENT_MODE", mode)
+        self.root_agent = root_agent
         self._live_runner: Optional[Any] = None
         if PlannerSessionRunner and _has_live_genai_credentials():
             try:
@@ -102,23 +115,57 @@ class TriageAgentRunner:
         # Attempt live ADK runner if credentials and live runner are active
         if self._live_runner and _has_live_genai_credentials():
             try:
-                live_res = self._live_runner.ask(
+                live_res: PlannerTurnResult = self._live_runner.ask(
                     prompt,
                     session_id=session_id,
                     ui_context=ui_context,
                 )
+                agent_name = getattr(self.root_agent, "name", "deltacare_planner")
+                model_name = getattr(self._live_runner._config, "model", "gemini-2.5-flash")
                 thinking = [
-                    f"🤖 Root Agent: Executing turn with model {self._live_runner._config.model}"
+                    f"[Root Agent: {agent_name}]: Reasoned with {model_name}"
                 ]
                 for sub in live_res.sub_agents_invoked:
-                    thinking.append(f"👥 Delegated to sub-agent: {sub}")
+                    thinking.append(f"[Sub-Agent Delegated]: `{sub}`")
                 for tc in live_res.tool_calls:
-                    thinking.append(f"🔧 Invoked tool: `{tc.get('name')}`")
-                
+                    tc_name = tc.get("name", "tool")
+                    thinking.append(f"[Tool Executed]: `{tc_name}`")
+                if ui_context:
+                    c_counties = ui_context.get("selected_counties") or []
+                    c_radius = ui_context.get("closure_radius_km")
+                    c_budget = ui_context.get("total_budget_usd")
+                    thinking.append(
+                        f"[Dashboard Context]: Counties={c_counties}, "
+                        f"Radius={c_radius}km, Budget=${c_budget:,.0f}"
+                    )
+
+                cards = []
+                if live_res.latest_allocation and "funded_tracts" in live_res.latest_allocation:
+                    for tract in live_res.latest_allocation["funded_tracts"]:
+                        drivers = [
+                            {
+                                "feature": attr.get("feature", ""),
+                                "weight": f"{attr.get('attribution', 0):+.1f} pts",
+                                "detail": attr.get("plain_label", "")
+                            }
+                            for attr in tract.get("top_feature_attributions", [])
+                        ]
+                        cards.append({
+                            "geoid": tract.get("census_tract_geoid"),
+                            "county": tract.get("county_name"),
+                            "context": tract.get("rural_urban_context", "Rural"),
+                            "gap_pts": float(tract.get("predicted_checkup_gap_pct_pts", 0.0)),
+                            "nearest_closure": f"{tract.get('cost_usd', 0)/1000:.0f}k cost",
+                            "nearest_safety_net": "Double-Jeopardy" if tract.get("double_jeopardy_desert") else "Standard",
+                            "intervention": tract.get("assigned_intervention", "").replace("_", " ").title(),
+                            "drivers": drivers,
+                            "recommendation": f"Prioritized for {tract.get('assigned_intervention', '').replace('_', ' ')}."
+                        })
+
                 response = {
                     "thinking": thinking,
-                    "narrative": live_res.text,
-                    "cards": [],
+                    "narrative": live_res.text or "Allocation and board packet generated.",
+                    "cards": cards,
                     "board_memo": live_res.latest_memo_markdown,
                 }
                 assistant_turn = {
@@ -170,7 +217,7 @@ class TriageAgentRunner:
             if c_budget is not None:
                 sync_details.append(f"Budget=${c_budget:,.0f}")
             if sync_details:
-                context_msg = f"🌐 Dashboard Context: [{', '.join(sync_details)}]"
+                context_msg = f"[Dashboard Context]: [{', '.join(sync_details)}]"
                 if len(thinking_steps) > 1:
                     thinking_steps.insert(1, context_msg)
                 else:
@@ -190,11 +237,11 @@ class TriageAgentRunner:
     def _get_bolivar_tract_response(self) -> Dict[str, Any]:
         return {
             "thinking": [
-                "🤖 Root Agent: Parsing user question regarding Bolivar County Census Tract `28011950200` (Rosedale river corridor).",
-                "📊 Sub-Agent [BQ ML Specialist]: Running `ML.EXPLAIN_PREDICT` on `checkup_gap_model` for tract `28011950200`.",
-                "📊 Sub-Agent [BQ ML Specialist]: Model predicts checkup shortfall of +4.9% pts. Key drivers: `unserved_bsl_share` = 38.0% (+2.4 pts attribution), `nearest_safety_net_km` = 24.1 km (+2.0 pts attribution), `no_vehicle_share` = 29.0%.",
-                "🏥 Sub-Agent [Safety-Net Specialist]: Evaluating distance to statutory FQHCs. Delta Health Center (Mound Bayou) is 24.1 km away. High physical transit isolation.",
-                "📝 Sub-Agent [Policy & Memo Drafter]: Applying clinical guardrail: Tablet lending kits require high-speed internet to conduct video visits. In an area with 38% unserved broadband and 29% zero-vehicle households, virtual visits alone fail. Assigning Mobile Health Clinic Van with satellite telemetry uplink."
+                "[Root Agent]: Parsing user question regarding Bolivar County Census Tract `28011950200` (Rosedale river corridor).",
+                "[Sub-Agent: BQ ML Specialist]: Running `ML.EXPLAIN_PREDICT` on `checkup_gap_model` for tract `28011950200`.",
+                "[Sub-Agent: BQ ML Specialist]: Model predicts checkup shortfall of +4.9% pts. Key drivers: `unserved_bsl_share` = 38.0% (+2.4 pts attribution), `nearest_safety_net_km` = 24.1 km (+2.0 pts attribution), `no_vehicle_share` = 29.0%.",
+                "[Sub-Agent: Safety-Net Specialist]: Evaluating distance to statutory FQHCs. Delta Health Center (Mound Bayou) is 24.1 km away. High physical transit isolation.",
+                "[Sub-Agent: Policy & Memo Drafter]: Applying clinical guardrail: Tablet lending kits require high-speed internet to conduct video visits. In an area with 38% unserved broadband and 29% zero-vehicle households, virtual visits alone fail. Assigning Mobile Health Clinic Van with satellite telemetry uplink."
             ],
             "narrative": (
                 "### Why Tract `28011950200` (Bolivar County) Receives a Mobile Van Instead of Tablet Kits\n\n"
@@ -227,11 +274,11 @@ class TriageAgentRunner:
     def _get_greenwood_double_jeopardy_response(self) -> Dict[str, Any]:
         return {
             "thinking": [
-                "🤖 Root Agent: Setting 25 km spatial shock radius around Greenwood Leflore Hospital (33.5234°N, -90.1878°W).",
-                "📊 Sub-Agent [BQ ML Specialist]: Querying candidate tracts across Leflore and Sunflower borders for compound barrier risk.",
-                "📊 Sub-Agent [BQ ML Specialist]: Filtering for Double-Jeopardy criteria: nearest_closure_km <= 25.0 AND unserved_bsl_share > 0.25 AND no_vehicle_share > 0.25.",
-                "🏥 Sub-Agent [Safety-Net Specialist]: Evaluating proximity to Mallory Community Health Center and Greenwood primary care sites.",
-                "📝 Sub-Agent [Policy & Memo Drafter]: Applying Double-Jeopardy Rule: 2 tracts meet compound criteria (Tract `28083950100` and Tract `28133950100`). Assigning Mobile Health Clinic Vans."
+                "[Root Agent]: Setting 25 km spatial shock radius around Greenwood Leflore Hospital (33.5234°N, -90.1878°W).",
+                "[Sub-Agent: BQ ML Specialist]: Querying candidate tracts across Leflore and Sunflower borders for compound barrier risk.",
+                "[Sub-Agent: BQ ML Specialist]: Filtering for Double-Jeopardy criteria: nearest_closure_km <= 25.0 AND unserved_bsl_share > 0.25 AND no_vehicle_share > 0.25.",
+                "[Sub-Agent: Safety-Net Specialist]: Evaluating proximity to Mallory Community Health Center and Greenwood primary care sites.",
+                "[Sub-Agent: Policy & Memo Drafter]: Applying Double-Jeopardy Rule: 2 tracts meet compound criteria (Tract `28083950100` and Tract `28133950100`). Assigning Mobile Health Clinic Vans."
             ],
             "narrative": (
                 "### Double-Jeopardy Tracts Within 25km of Greenwood Leflore Hospital\n\n"
@@ -276,11 +323,11 @@ class TriageAgentRunner:
     def _get_double_jeopardy_response(self) -> Dict[str, Any]:
         return {
             "thinking": [
-                "🤖 Root Agent: Identifying all severe Double-Jeopardy offline deserts across the 5 Mississippi Delta target counties.",
-                "📊 Sub-Agent [BQ ML Specialist]: Running `ML.EXPLAIN_PREDICT` across all Delta tracts. Filtering nearest_closure_km <= 25.0.",
-                "📊 Sub-Agent [BQ ML Specialist]: Isolating tracts where positive barrier weights are dominated by unserved_bsl_share (>0.25) AND no_vehicle_share (>0.25).",
-                "🏥 Sub-Agent [Safety-Net Specialist]: Checking clinical partner anchors: Delta Health Center (Bolivar), Aaron E. Henry CHC (Coahoma), Mallory CHC (Leflore).",
-                "📝 Sub-Agent [Policy & Memo Drafter]: Applying Double-Jeopardy Guardrail: Recommending Mobile Health Clinic Vans rather than digital telehealth into offline dead zones."
+                "[Root Agent]: Identifying all severe Double-Jeopardy offline deserts across the 5 Mississippi Delta target counties.",
+                "[Sub-Agent: BQ ML Specialist]: Running `ML.EXPLAIN_PREDICT` across all Delta tracts. Filtering nearest_closure_km <= 25.0.",
+                "[Sub-Agent: BQ ML Specialist]: Isolating tracts where positive barrier weights are dominated by unserved_bsl_share (>0.25) AND no_vehicle_share (>0.25).",
+                "[Sub-Agent: Safety-Net Specialist]: Checking clinical partner anchors: Delta Health Center (Bolivar), Aaron E. Henry CHC (Coahoma), Mallory CHC (Leflore).",
+                "[Sub-Agent: Policy & Memo Drafter]: Applying Double-Jeopardy Guardrail: Recommending Mobile Health Clinic Vans rather than digital telehealth into offline dead zones."
             ],
             "narrative": (
                 "**Identified 4 Severe Double-Jeopardy Deserts in the Mississippi Delta.**\n\n"
@@ -341,11 +388,11 @@ class TriageAgentRunner:
     def _get_leflore_response(self) -> Dict[str, Any]:
         return {
             "thinking": [
-                "🤖 Root Agent: Scoping query to Leflore County (FIPS 28083).",
-                "📊 Sub-Agent [BQ ML Specialist]: Evaluating 2022 Emergency and ICU bed reductions at Greenwood Leflore Hospital.",
-                "📊 Sub-Agent [BQ ML Specialist]: Evaluating checkup gap models for 3 tracts in Leflore County.",
-                "🏥 Sub-Agent [Safety-Net Specialist]: Assessing Mallory CHC capacity and Itta Bena public infrastructure.",
-                "📝 Sub-Agent [Policy & Memo Drafter]: Differentiating town core (Itta Bena library kiosk) vs outlying agricultural tracts (Mobile Van)."
+                "[Root Agent]: Scoping query to Leflore County (FIPS 28083).",
+                "[Sub-Agent: BQ ML Specialist]: Evaluating 2022 Emergency and ICU bed reductions at Greenwood Leflore Hospital.",
+                "[Sub-Agent: BQ ML Specialist]: Evaluating checkup gap models for 3 tracts in Leflore County.",
+                "[Sub-Agent: Safety-Net Specialist]: Assessing Mallory CHC capacity and Itta Bena public infrastructure.",
+                "[Sub-Agent: Policy & Memo Drafter]: Differentiating town core (Itta Bena library kiosk) vs outlying agricultural tracts (Mobile Van)."
             ],
             "narrative": (
                 "**Leflore County Facility Closure Deep-Dive**\n\n"
@@ -402,10 +449,10 @@ class TriageAgentRunner:
     def _get_sunflower_response(self) -> Dict[str, Any]:
         return {
             "thinking": [
-                "🤖 Root Agent: Scoping query to Sunflower County (FIPS 28133).",
-                "📊 Sub-Agent [BQ ML Specialist]: Analyzing checkup gap drivers in Ruleville and Indianola tracts.",
-                "🏥 Sub-Agent [Safety-Net Specialist]: Evaluating North Sunflower Medical Center and rural health clinics.",
-                "📝 Sub-Agent [Policy & Memo Drafter]: Ruleville East has severe transit deficits (Mobile Van); Indianola Town Core has adequate fiber but device deficit (Cellular Tablet Kits)."
+                "[Root Agent]: Scoping query to Sunflower County (FIPS 28133).",
+                "[Sub-Agent: BQ ML Specialist]: Analyzing checkup gap drivers in Ruleville and Indianola tracts.",
+                "[Sub-Agent: Safety-Net Specialist]: Evaluating North Sunflower Medical Center and rural health clinics.",
+                "[Sub-Agent: Policy & Memo Drafter]: Ruleville East has severe transit deficits (Mobile Van); Indianola Town Core has adequate fiber but device deficit (Cellular Tablet Kits)."
             ],
             "narrative": (
                 "**Sunflower County Triage Overview**\n\n"
@@ -448,10 +495,10 @@ class TriageAgentRunner:
     def _get_coahoma_response(self) -> Dict[str, Any]:
         return {
             "thinking": [
-                "🤖 Root Agent: Scoping query to Coahoma County (FIPS 28027, Clarksdale / Friars Point).",
-                "📊 Sub-Agent [BQ ML Specialist]: Evaluating closure shock from Coahoma County Specialty clinic closure.",
-                "🏥 Sub-Agent [Safety-Net Specialist]: Anchoring with Aaron E. Henry Community Health Services Center.",
-                "📝 Sub-Agent [Policy & Memo Drafter]: Assigning Fixed Telehealth Kiosk at Aaron E. Henry main campus and Mobile Van in Friars Point."
+                "[Root Agent]: Scoping query to Coahoma County (FIPS 28027, Clarksdale / Friars Point).",
+                "[Sub-Agent: BQ ML Specialist]: Evaluating closure shock from Coahoma County Specialty clinic closure.",
+                "[Sub-Agent: Safety-Net Specialist]: Anchoring with Aaron E. Henry Community Health Services Center.",
+                "[Sub-Agent: Policy & Memo Drafter]: Assigning Fixed Telehealth Kiosk at Aaron E. Henry main campus and Mobile Van in Friars Point."
             ],
             "narrative": (
                 "**Coahoma County Clinical Strategy**\n\n"
@@ -495,10 +542,10 @@ class TriageAgentRunner:
     def _get_washington_response(self) -> Dict[str, Any]:
         return {
             "thinking": [
-                "🤖 Root Agent: Scoping query to Washington County (FIPS 28151, Greenville).",
-                "📊 Sub-Agent [BQ ML Specialist]: Running checkup gap model for Greenville urban tracts and outlying agricultural corridors.",
-                "🏥 Sub-Agent [Safety-Net Specialist]: Evaluating Delta Health Center and Greenville clinic networks.",
-                "📝 Sub-Agent [Policy & Memo Drafter]: Urban Greenville tracts benefit from Fixed Kiosks in municipal centers and Tablet Lending Kits."
+                "[Root Agent]: Scoping query to Washington County (FIPS 28151, Greenville).",
+                "[Sub-Agent: BQ ML Specialist]: Running checkup gap model for Greenville urban tracts and outlying agricultural corridors.",
+                "[Sub-Agent: Safety-Net Specialist]: Evaluating Delta Health Center and Greenville clinic networks.",
+                "[Sub-Agent: Policy & Memo Drafter]: Urban Greenville tracts benefit from Fixed Kiosks in municipal centers and Tablet Lending Kits."
             ],
             "narrative": (
                 "**Washington County Allocation Plan**\n\n"
@@ -541,10 +588,10 @@ class TriageAgentRunner:
     def _get_hinds_response(self) -> Dict[str, Any]:
         return {
             "thinking": [
-                "🤖 Root Agent: Scoping query to Hinds County (FIPS 28049, Jackson - Urban Comparator).",
-                "📊 Sub-Agent [BQ ML Specialist]: Comparing baseline checkup gap and infrastructure in Jackson urban tracts.",
-                "🏥 Sub-Agent [Safety-Net Specialist]: Assessing Jackson Medical Mall and Central Mississippi Health Services.",
-                "📝 Sub-Agent [Policy & Memo Drafter]: High broadband availability (<10% unserved) makes Hinds the ideal benchmark for pure device-deficit interventions (Cellular Tablet Lending Kits)."
+                "[Root Agent]: Scoping query to Hinds County (FIPS 28049, Jackson - Urban Comparator).",
+                "[Sub-Agent: BQ ML Specialist]: Comparing baseline checkup gap and infrastructure in Jackson urban tracts.",
+                "[Sub-Agent: Safety-Net Specialist]: Assessing Jackson Medical Mall and Central Mississippi Health Services.",
+                "[Sub-Agent: Policy & Memo Drafter]: High broadband availability (<10% unserved) makes Hinds the ideal benchmark for pure device-deficit interventions (Cellular Tablet Lending Kits)."
             ],
             "narrative": (
                 "**Hinds County (Urban Comparator Analysis)**\n\n"
@@ -573,10 +620,10 @@ class TriageAgentRunner:
     def _get_general_allocation_response(self) -> Dict[str, Any]:
         return {
             "thinking": [
-                "🤖 Root Agent: Parsing regional triage query across all Mississippi Delta target counties.",
-                "📊 Sub-Agent [BQ ML Specialist]: Querying `ML.EXPLAIN_PREDICT` on `checkup_gap_model` across 14 prioritized tracts.",
-                "🏥 Sub-Agent [Safety-Net Specialist]: Validating community anchor partners (Delta Health Center, Aaron E. Henry FQHC, Mallory CHC).",
-                "📝 Sub-Agent [Policy & Memo Drafter]: Balancing $1.8M grant budget across Mobile Vans, Fixed Kiosks, Tablet Kits, and Broadband Subsidies."
+                "[Root Agent]: Parsing regional triage query across all Mississippi Delta target counties.",
+                "[Sub-Agent: BQ ML Specialist]: Querying `ML.EXPLAIN_PREDICT` on `checkup_gap_model` across 14 prioritized tracts.",
+                "[Sub-Agent: Safety-Net Specialist]: Validating community anchor partners (Delta Health Center, Aaron E. Henry FQHC, Mallory CHC).",
+                "[Sub-Agent: Policy & Memo Drafter]: Balancing $1.8M grant budget across Mobile Vans, Fixed Kiosks, Tablet Kits, and Broadband Subsidies."
             ],
             "narrative": (
                 "**DeltaCare Regional Resource Allocation Plan ($1.8M Grant Ceiling)**\n\n"
@@ -646,10 +693,10 @@ class TriageAgentRunner:
     def _get_board_memo_response(self) -> Dict[str, Any]:
         return {
             "thinking": [
-                "🤖 Root Agent: Initiating State Board Justification Memorandum workflow for Mississippi State Health Board voting packet.",
-                "📊 Sub-Agent [BQ ML Specialist]: Aggregating predicted routine checkup gap reductions across prioritized Delta tracts.",
-                "🏥 Sub-Agent [Safety-Net Specialist]: Confirming clinical MOU alignment with Delta Health Center, Aaron E. Henry CHC, and Mallory CHC.",
-                "📝 Sub-Agent [Policy & Memo Drafter]: Invoking `format_grant_board_memo` tool. Structuring rubric-compliant allocation plan, Double-Jeopardy guardrails, and post-output equity audit."
+                "[Root Agent]: Initiating State Board Justification Memorandum workflow for Mississippi State Health Board voting packet.",
+                "[Sub-Agent: BQ ML Specialist]: Aggregating predicted routine checkup gap reductions across prioritized Delta tracts.",
+                "[Sub-Agent: Safety-Net Specialist]: Confirming clinical MOU alignment with Delta Health Center, Aaron E. Henry CHC, and Mallory CHC.",
+                "[Sub-Agent: Policy & Memo Drafter]: Invoking `format_grant_board_memo` tool. Structuring rubric-compliant allocation plan, Double-Jeopardy guardrails, and post-output equity audit."
             ],
             "narrative": (
                 "**State Board Justification Memo Generated**\n\n"

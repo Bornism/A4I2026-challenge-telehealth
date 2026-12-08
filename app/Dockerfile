@@ -1,7 +1,8 @@
 FROM python:3.11-slim
 
 ENV PYTHONUNBUFFERED=1 \
-    PORT=8080
+    PORT=8080 \
+    PYTHONPATH="/app:/app/agent:${PYTHONPATH}"
 
 WORKDIR /app
 
