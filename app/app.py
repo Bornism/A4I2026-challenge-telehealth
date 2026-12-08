@@ -102,23 +102,60 @@ with st.sidebar:
         "Wireline Broadband Subsidy": cost_wireline,
     }
 
+# --- BIDIRECTIONAL AGENT-TO-UI STATE SYNC ---
+active_plan = session_service.get_active_plan(st.session_state.session_id)
+agent_funded_tracts = active_plan.get("funded_tracts", []) if active_plan else []
+
+if "view_mode" not in st.session_state:
+    st.session_state.view_mode = "agent" if agent_funded_tracts else "manual"
+
+# If agent plan was cleared, ensure view_mode falls back to manual
+if not agent_funded_tracts and st.session_state.view_mode == "agent":
+    st.session_state.view_mode = "manual"
+
+is_agent_mode = (st.session_state.view_mode == "agent" and bool(agent_funded_tracts))
+
 # --- FILTERING LOGIC ---
-filtered_tracts = tracts_df[
-    (tracts_df["county_name"].isin(selected_counties)) &
-    (tracts_df["assigned_intervention"].isin(selected_interventions)) &
-    (tracts_df["nearest_closure_km"] <= closure_radius_km)
-].copy()
+if is_agent_mode:
+    agent_tract_map = {str(t.get("census_tract_geoid")): t for t in agent_funded_tracts}
+    funded_geoids = set(agent_tract_map.keys())
+
+    # Filter baseline tracts to agent-funded tracts
+    filtered_tracts = tracts_df[tracts_df["census_tract_geoid"].isin(funded_geoids)].copy()
+
+    # Apply agent's assigned interventions and rationale
+    for idx, row in filtered_tracts.iterrows():
+        geoid = str(row["census_tract_geoid"])
+        if geoid in agent_tract_map:
+            ag_data = agent_tract_map[geoid]
+            interv = ag_data.get("assigned_intervention")
+            if interv:
+                filtered_tracts.loc[idx, "assigned_intervention"] = interv
+            reason = ag_data.get("triage_reason") or ag_data.get("intervention_rationale")
+            if reason:
+                filtered_tracts.loc[idx, "triage_reason"] = reason
+
+    total_allocated = active_plan.get("summary", {}).get("total_budget_spent") or sum(
+        UNIT_COSTS.get(row["assigned_intervention"], 0) for _, row in filtered_tracts.iterrows()
+    )
+    remaining_budget = total_budget - total_allocated
+    budget_pct = (total_allocated / total_budget) * 100 if total_budget > 0 else 0
+else:
+    filtered_tracts = tracts_df[
+        (tracts_df["county_name"].isin(selected_counties)) &
+        (tracts_df["assigned_intervention"].isin(selected_interventions)) &
+        (tracts_df["nearest_closure_km"] <= closure_radius_km)
+    ].copy()
+
+    total_allocated = sum(
+        UNIT_COSTS.get(row["assigned_intervention"], 0)
+        for _, row in filtered_tracts.iterrows()
+    )
+    remaining_budget = total_budget - total_allocated
+    budget_pct = (total_allocated / total_budget) * 100 if total_budget > 0 else 0
 
 filtered_tracts["color"] = filtered_tracts["assigned_intervention"].map(INTERVENTION_COLORS)
 filtered_tracts["radius"] = filtered_tracts["predicted_checkup_gap_pct_pts"] * 300
-
-# Budget calculations
-total_allocated = sum(
-    UNIT_COSTS.get(row["assigned_intervention"], 0)
-    for _, row in filtered_tracts.iterrows()
-)
-remaining_budget = total_budget - total_allocated
-budget_pct = (total_allocated / total_budget) * 100 if total_budget > 0 else 0
 
 # --- HEADER AREA ---
 st.title("DeltaCare: Mississippi Facility Closure Triage")
@@ -127,10 +164,11 @@ st.caption("A4I 2026 Telehealth Challenge | BigQuery ML `ML.EXPLAIN_PREDICT` Dec
 # KPI Summary Row
 kpi1, kpi2, kpi3, kpi4 = st.columns(4)
 with kpi1:
+    label_prefix = "[Agent Plan]" if is_agent_mode else "[Manual Filter]"
     st.metric(
-        label="Prioritized Tracts",
+        label=f"Prioritized Tracts {label_prefix}",
         value=f"{len(filtered_tracts)} of {len(tracts_df)}",
-        help="Tracts meeting current county, distance, and intervention filters"
+        help="Tracts prioritized by Root Agent MILP optimizer or manual filters"
     )
 with kpi2:
     double_jeopardy_count = len(filtered_tracts[filtered_tracts["assigned_intervention"] == "Mobile Health Clinic Van"])
@@ -141,11 +179,18 @@ with kpi2:
         delta_color="off"
     )
 with kpi3:
-    st.metric(
-        label="Closure Zone Radius",
-        value=f"≤ {closure_radius_km} km",
-        help="Evaluating tracts within proximity of 18 historical Mississippi closures"
-    )
+    if is_agent_mode:
+        st.metric(
+            label="Optimization Engine",
+            value="Knapsack MILP",
+            help=f"Optimized by Root Agent ({runner.agent_name}) under ${total_budget:,.0f} budget"
+        )
+    else:
+        st.metric(
+            label="Closure Zone Radius",
+            value=f"≤ {closure_radius_km} km",
+            help="Evaluating tracts within proximity of 18 historical Mississippi closures"
+        )
 with kpi4:
     delta_label = f"{budget_pct:.1f}% of grant"
     st.metric(
@@ -169,6 +214,31 @@ tab_map, tab_agent, tab_audit = st.tabs([
 # ==========================================
 with tab_map:
     st.subheader("Spatial Triage & Facility Closure Shock Map")
+
+    if agent_funded_tracts:
+        st.info(
+            f"**Active Agent Plan Orchestrated:** Root Agent `{runner.agent_name}` prioritized "
+            f"**{len(agent_funded_tracts)} tracts** based on BigQuery ML barrier attributions."
+        )
+        col_mode, col_btn = st.columns([4, 1])
+        with col_mode:
+            selected_mode = st.radio(
+                "Map Display Layer:",
+                options=["Active Agent Allocation", "Manual Scenario Filters"],
+                index=0 if is_agent_mode else 1,
+                horizontal=True,
+                key="map_display_layer_radio",
+                help="Toggle between the Root Agent's optimized knapsack allocation and manual scenario filters."
+            )
+            desired_mode = "agent" if selected_mode == "Active Agent Allocation" else "manual"
+            if desired_mode != st.session_state.view_mode:
+                st.session_state.view_mode = desired_mode
+                st.rerun()
+        with col_btn:
+            if st.button("Reset to Manual", help="Clear agent plan and return to manual sidebar controls"):
+                session_service.clear_active_plan(st.session_state.session_id)
+                st.session_state.view_mode = "manual"
+                st.rerun()
     
     # Layer 1: Closed facilities (Red pins with halo)
     closure_layer = pdk.Layer(
@@ -312,6 +382,23 @@ with tab_map:
                 ),
             }
         )
+
+        # Bidirectional Action: Query Root Agent regarding any prioritized tract
+        geoid_options = display_df["Tract GEOID"].tolist()
+        if geoid_options:
+            st.markdown("##### Query Root Agent on Specific Tract")
+            q_col1, q_col2 = st.columns([3, 1])
+            with q_col1:
+                selected_geoid = st.selectbox(
+                    "Select tract to analyze with ADK Root Agent:",
+                    options=geoid_options,
+                    label_visibility="collapsed",
+                    key="tract_query_select"
+                )
+            with q_col2:
+                if st.button("Ask Agent About Tract", use_container_width=True):
+                    st.session_state.pending_prompt = f"Why was census tract {selected_geoid} prioritized and what are its key ML barrier drivers?"
+                    st.rerun()
     else:
         st.warning("No tracts match the selected filter combination. Adjust the sidebar sliders or filters above.")
 
@@ -356,6 +443,11 @@ with tab_agent:
         if st.button("$1.8M Allocation Brief", help="Generate regional resource allocation brief for $1.8M grant", use_container_width=True):
             prompt_to_run = "Generate regional resource allocation brief for $1.8M grant"
 
+    # Pending prompt from Tab 1 tract selection
+    if "pending_prompt" in st.session_state and st.session_state.pending_prompt:
+        prompt_to_run = st.session_state.pending_prompt
+        st.session_state.pending_prompt = None
+
     # Chat input
     user_query = st.chat_input("Ask about tract priorities, ML attributions, or board voting memos...")
     if user_query:
@@ -370,11 +462,14 @@ with tab_agent:
                 "total_budget_usd": total_budget,
                 "selected_interventions": selected_interventions,
             }
-            runner.run(
+            res = runner.run(
                 session_id=st.session_state.session_id,
                 prompt=prompt_to_run,
                 ui_context=ui_context,
             )
+            if res.get("cards") or res.get("allocation"):
+                st.session_state.view_mode = "agent"
+            st.rerun()
 
     # Render Conversation Feed from SessionService
     chat_history = session_service.get_or_create_session(st.session_state.session_id)
@@ -395,6 +490,10 @@ with tab_agent:
 
                 # Structured Explanation Cards
                 if msg["cards"]:
+                    st.info(
+                        f"**Plan Synchronized:** Root Agent prioritized **{len(msg['cards'])} tracts**. "
+                        "These are dynamically rendered on the Spatial Triage Map in Tab 1."
+                    )
                     st.markdown("#### Prioritized Tract Attributions (ML.EXPLAIN_PREDICT)")
                     for card in msg["cards"]:
                         with st.container(border=True):
