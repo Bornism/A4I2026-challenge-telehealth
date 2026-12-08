@@ -4,12 +4,14 @@ import streamlit as st
 import pandas as pd
 import pydeck as pdk
 
-from mock_data import (
+from data_client import (
+    get_data_source_status,
     get_tracts_df,
     get_closures_df,
     get_safety_nets_df,
     get_model_evaluation_metrics,
-    get_equity_audit_df
+    get_model_weights_df,
+    get_equity_audit_df,
 )
 from agent_client import get_agent_service
 
@@ -27,11 +29,13 @@ runner, session_service = get_agent_service()
 if "session_id" not in st.session_state:
     st.session_state.session_id = str(uuid.uuid4())
 
-# Load data
+# Load data from BigQuery data client (with cached fallback)
+data_source = get_data_source_status()
 tracts_df = get_tracts_df()
 closures_df = get_closures_df()
 safety_nets_df = get_safety_nets_df()
 model_metrics = get_model_evaluation_metrics()
+model_weights_df = get_model_weights_df()
 equity_audit_df = get_equity_audit_df()
 
 # Color mapping for interventions (RGBA)
@@ -40,13 +44,17 @@ INTERVENTION_COLORS = {
     "Fixed Telehealth Kiosk": [37, 99, 235, 210],         # Blue
     "Cellular Tablet Lending Kit": [147, 51, 234, 210],   # Purple
     "Wireline Broadband Subsidy": [13, 148, 136, 210],    # Teal
+    "Field Assessment & Review": [245, 158, 11, 210],     # Amber
+    "Monitor & Outreach": [107, 114, 128, 180],           # Slate
 }
 
 # --- SIDEBAR: CONTROLS & SCENARIO SIMULATOR ---
 with st.sidebar:
     st.header("Scenario Controls")
+    source_badge = f"[Live BigQuery: {data_source.get('dataset', 'a4i_telehealth')}]" if data_source.get("is_live") else "[Mock Fixtures]"
+    st.markdown(f"**Data Source:** `{source_badge}`")
     st.markdown("**State:** Mississippi (`MS`, FIPS `28`)")
-    st.caption("Targeting 18 historical rural hospital & clinic closures")
+    st.caption(f"Targeting {len(closures_df)} historical rural hospital & clinic closures")
     
     # County Filter
     all_counties = sorted(tracts_df["county_name"].unique())
@@ -100,6 +108,8 @@ with st.sidebar:
         "Fixed Telehealth Kiosk": cost_kiosk,
         "Cellular Tablet Lending Kit": cost_tablet * 25,  # 25-pack per tract
         "Wireline Broadband Subsidy": cost_wireline,
+        "Field Assessment & Review": 15000,
+        "Monitor & Outreach": 0,
     }
 
 # --- BIDIRECTIONAL AGENT-TO-UI STATE SYNC ---
@@ -159,7 +169,7 @@ filtered_tracts["radius"] = filtered_tracts["predicted_checkup_gap_pct_pts"] * 3
 
 # --- HEADER AREA ---
 st.title("DeltaCare: Mississippi Facility Closure Triage")
-st.caption("A4I 2026 Telehealth Challenge | BigQuery ML `ML.EXPLAIN_PREDICT` Decision System")
+st.caption(f"A4I 2026 Telehealth Challenge | BigQuery ML `ML.EXPLAIN_PREDICT` Decision System | {source_badge}")
 
 # KPI Summary Row
 kpi1, kpi2, kpi3, kpi4 = st.columns(4)
@@ -576,8 +586,25 @@ with tab_audit:
 
     st.divider()
 
-    # Section 2: Post-Output Equity Audit
-    st.markdown("### 2. Post-Output Demographic Equity Audit")
+    # Section 2: Feature Coefficients
+    st.markdown("### 2. BigQuery ML Feature Coefficients (`ML.WEIGHTS`)")
+    st.caption("Standardized model coefficients directly retrieved from BigQuery ML for `checkup_gap_model`.")
+
+    st.dataframe(
+        model_weights_df,
+        use_container_width=True,
+        hide_index=True,
+        column_config={
+            "feature": st.column_config.TextColumn("Feature Identifier", width="medium"),
+            "coefficient": st.column_config.NumberColumn("Normalized Weight (L2)", format="%.3f", width="small"),
+            "impact_direction": st.column_config.TextColumn("Clinical Access Impact", width="large"),
+        }
+    )
+
+    st.divider()
+
+    # Section 3: Post-Output Equity Audit
+    st.markdown("### 3. Post-Output Demographic Equity Audit")
     st.caption("Verifying that capital allocation directs grant funding to historically underserved and vulnerable populations.")
 
     st.dataframe(
