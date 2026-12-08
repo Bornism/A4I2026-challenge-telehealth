@@ -90,12 +90,13 @@ app/
 
 * **Workflow File:** `.github/workflows/ui-ci-cd.yml`
 * **Trigger Conditions:**
-  * **CI (`validate`):** Triggers on Pull Requests targeting `main` affecting `app/**`, `scripts/**`, or workflow files.
-  * **CD (`deploy`):** Triggers on merges/pushes to `main`.
+  * **CI (`validate`):** Triggers only on Pull Requests targeting `main` affecting `app/**`, `scripts/**`, or workflow files (validates syntax, requirements, and test Docker build).
+  * **CD (`deploy`):** Triggers on merges/pushes to `main` — bypasses redundant CI validation and goes straight to Cloud Run deployment.
   * **Manual Trigger (`workflow_dispatch`):** Allows manual execution from the GitHub Actions UI on any branch (including `feature/ui`) to verify deployment on demand.
 * **Scope Isolation:**
   * Uses `context: app` and `--source app`, ensuring root datasets, Jupyter notebooks, and other lanes are completely excluded from the web container build.
 * **Authentication:**
   * Authenticates via `google-github-actions/auth@v2` using GitHub Secret `GCP_SA_KEY`.
+
 
 
