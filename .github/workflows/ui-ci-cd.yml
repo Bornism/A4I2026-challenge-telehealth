@@ -1,4 +1,4 @@
-name: UI CI/CD (Streamlit & Cloud Run)
+name: "UI CI/CD (Streamlit & Cloud Run)"
 
 on:
   pull_request:
@@ -18,36 +18,36 @@ on:
   workflow_dispatch:
 
 env:
-  PROJECT_ID: qwiklabs-gcp-00-a985f8f0e84d
-  REGION: us-east1
-  SERVICE_NAME: a4i-telehealth-ms
+  PROJECT_ID: "qwiklabs-gcp-00-a985f8f0e84d"
+  REGION: "us-east1"
+  SERVICE_NAME: "a4i-telehealth-ms"
 
 jobs:
   validate:
-    name: 🧪 CI: Validate & Build Test
+    name: "CI: Validate and Build Test"
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Code
+      - name: "Checkout Code"
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
+      - name: "Set up Python 3.11"
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: Install Dependencies
+      - name: "Install Dependencies"
         run: |
           python -m pip install --upgrade pip
           pip install -r app/requirements.txt
 
-      - name: Validate Python Syntax
+      - name: "Validate Python Syntax"
         run: |
           python -m py_compile app/app.py app/mock_data.py
 
-      - name: Set up Docker Buildx
+      - name: "Set up Docker Buildx"
         uses: docker/setup-buildx-action@v3
 
-      - name: Test Docker Container Build (App Directory Only)
+      - name: "Test Docker Container Build"
         uses: docker/build-push-action@v5
         with:
           context: app
@@ -56,27 +56,26 @@ jobs:
           tags: ${{ env.SERVICE_NAME }}:test
 
   deploy:
-    name: 🚀 CD: Deploy to Cloud Run
+    name: "CD: Deploy to Cloud Run"
     needs: validate
-    # Runs on push to main or manual trigger via workflow_dispatch
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Code
+      - name: "Checkout Code"
         uses: actions/checkout@v4
 
-      - name: Authenticate to Google Cloud
+      - name: "Authenticate to Google Cloud"
         id: auth
         uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
 
-      - name: Set up Cloud SDK
+      - name: "Set up Cloud SDK"
         uses: google-github-actions/setup-gcloud@v2
         with:
           project_id: ${{ env.PROJECT_ID }}
 
-      - name: Deploy to Cloud Run (Source: app/)
+      - name: "Deploy to Cloud Run"
         run: |
           gcloud run deploy ${{ env.SERVICE_NAME }} \
             --source app \
@@ -84,7 +83,7 @@ jobs:
             --allow-unauthenticated \
             --quiet
 
-      - name: Verify Live Service URL
+      - name: "Verify Live Service URL"
         run: |
           echo "Deployment successful! Service URL:"
           gcloud run services describe ${{ env.SERVICE_NAME }} \
