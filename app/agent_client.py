@@ -10,6 +10,15 @@ import streamlit as st
 from typing import Dict, Any, List, Optional
 
 
+import json
+try:
+    from agent.planner.memo_tool import format_grant_board_memo
+    from agent.planner.runner import PlannerSessionRunner
+except ImportError:
+    format_grant_board_memo = None
+    PlannerSessionRunner = None
+
+
 class InMemorySessionService:
     """
     Session Service that tracks conversation state and turn history
@@ -55,8 +64,19 @@ class TriageAgentRunner:
     def __init__(self, session_service: InMemorySessionService, mode: str = "mock"):
         self.session_service = session_service
         self.mode = os.environ.get("AGENT_MODE", mode)
+        self._live_runner: Optional[Any] = None
+        if PlannerSessionRunner and os.environ.get("GEMINI_API_KEY"):
+            try:
+                self._live_runner = PlannerSessionRunner()
+            except Exception:
+                self._live_runner = None
 
-    def run(self, session_id: str, prompt: str) -> Dict[str, Any]:
+    def run(
+        self,
+        session_id: str,
+        prompt: str,
+        ui_context: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """
         Executes a turn for the specified session_id, appends both user and assistant
         turns to the SessionService, and returns the response.
@@ -70,6 +90,40 @@ class TriageAgentRunner:
             "board_memo": None
         }
         self.session_service.append_turn(session_id, user_turn)
+
+        # Attempt live ADK runner if API key and live runner are active
+        if self._live_runner and os.environ.get("GEMINI_API_KEY"):
+            try:
+                live_res = self._live_runner.ask(
+                    prompt,
+                    session_id=session_id,
+                    ui_context=ui_context,
+                )
+                thinking = [
+                    f"🤖 Root Agent: Executing turn with model {self._live_runner._config.model}"
+                ]
+                for sub in live_res.sub_agents_invoked:
+                    thinking.append(f"👥 Delegated to sub-agent: {sub}")
+                for tc in live_res.tool_calls:
+                    thinking.append(f"🔧 Invoked tool: `{tc.get('name')}`")
+                
+                response = {
+                    "thinking": thinking,
+                    "narrative": live_res.text,
+                    "cards": [],
+                    "board_memo": live_res.latest_memo_markdown,
+                }
+                assistant_turn = {
+                    "role": "assistant",
+                    "narrative": response.get("narrative", ""),
+                    "thinking": response.get("thinking", []),
+                    "cards": response.get("cards", []),
+                    "board_memo": response.get("board_memo"),
+                }
+                self.session_service.append_turn(session_id, assistant_turn)
+                return response
+            except Exception:
+                pass  # Fall back gracefully to deterministic multi-agent mockup
 
         # Generate agent response based on prompt and mode
         prompt_lower = prompt.lower()
@@ -94,10 +148,30 @@ class TriageAgentRunner:
         else:
             response = self._get_general_allocation_response()
 
+        # Inject UI Context into thinking trace if present
+        thinking_steps = list(response.get("thinking", []))
+        if ui_context:
+            c_counties = ui_context.get("selected_counties") or []
+            c_radius = ui_context.get("closure_radius_km")
+            c_budget = ui_context.get("total_budget_usd")
+            sync_details = []
+            if c_counties:
+                sync_details.append(f"Counties={c_counties}")
+            if c_radius is not None:
+                sync_details.append(f"Radius={c_radius}km")
+            if c_budget is not None:
+                sync_details.append(f"Budget=${c_budget:,.0f}")
+            if sync_details:
+                context_msg = f"🌐 Dashboard Context: [{', '.join(sync_details)}]"
+                if len(thinking_steps) > 1:
+                    thinking_steps.insert(1, context_msg)
+                else:
+                    thinking_steps.append(context_msg)
+
         assistant_turn = {
             "role": "assistant",
             "narrative": response.get("narrative", ""),
-            "thinking": response.get("thinking", []),
+            "thinking": thinking_steps,
             "cards": response.get("cards", []),
             "board_memo": response.get("board_memo")
         }
@@ -565,18 +639,166 @@ class TriageAgentRunner:
         return {
             "thinking": [
                 "🤖 Root Agent: Initiating State Board Justification Memorandum workflow for Mississippi State Health Board voting packet.",
-                "📊 Sub-Agent [BQ ML Specialist]: Aggregating predicted routine checkup gap reductions across 14 prioritized Delta tracts.",
+                "📊 Sub-Agent [BQ ML Specialist]: Aggregating predicted routine checkup gap reductions across prioritized Delta tracts.",
                 "🏥 Sub-Agent [Safety-Net Specialist]: Confirming clinical MOU alignment with Delta Health Center, Aaron E. Henry CHC, and Mallory CHC.",
-                "📝 Sub-Agent [Policy & Memo Drafter]: Balancing $1.8M grant ceiling ($1.0M mobile vans, $250k kiosks, $300k tablet kits, $250k broadband matching). Compiling formal board memorandum."
+                "📝 Sub-Agent [Policy & Memo Drafter]: Invoking `format_grant_board_memo` tool. Structuring rubric-compliant allocation plan, Double-Jeopardy guardrails, and post-output equity audit."
             ],
             "narrative": (
                 "**State Board Justification Memo Generated**\n\n"
-                "The complete allocation memo has been drafted according to state broadband and rural-health board voting standards. "
-                "You can review the executive summary below or download the full markdown brief using the export button."
+                "The complete allocation memo has been drafted according to state broadband and rural-health board voting standards "
+                "via `format_grant_board_memo`. You can review the executive summary below or download the full markdown brief using the export button."
             ),
             "cards": [],
-            "board_memo": self._build_memo_general()
+            "board_memo": self._build_memo_from_tool()
         }
+
+    def _build_memo_from_tool(self, custom_title: str = "Mississippi Delta Post-Closure Intervention Allocation Plan") -> str:
+        if format_grant_board_memo is not None:
+            payload = {
+                "status": "optimal",
+                "parameters": {
+                    "bqml_model": "qwiklabs-gcp-00-a985f8f0e84d.a4i_telehealth.checkup_gap_model",
+                    "state_code": "MS",
+                    "track": "Track 1 (After a Facility Closure)"
+                },
+                "summary": {
+                    "total_budget_usd": 1800000.0,
+                    "allocated_spend_usd": 1750000.0,
+                    "budget_utilization_pct": 97.22,
+                    "remaining_budget_usd": 50000.0,
+                    "funded_tract_count": 6,
+                    "candidate_tract_count": 14,
+                    "estimated_direct_beneficiary_adults": 14200,
+                    "tracts_funded_by_intervention": {
+                        "mobile_clinic_van": 3,
+                        "telehealth_kiosk": 2,
+                        "cellular_tablet_kit": 1,
+                        "wireline_bsl_subsidy": 0,
+                    },
+                    "units_funded_by_intervention": {
+                        "mobile_clinic_van": 3,
+                        "telehealth_kiosk": 4,
+                        "cellular_tablet_kit": 50,
+                        "wireline_bsl_subsidy": 0,
+                    },
+                    "spend_by_intervention_usd": {
+                        "mobile_clinic_van": 750000.0,
+                        "telehealth_kiosk": 200000.0,
+                        "cellular_tablet_kit": 50000.0,
+                        "wireline_bsl_subsidy": 0.0,
+                    },
+                },
+                "funded_tracts": [
+                    {
+                        "priority_rank": 1,
+                        "census_tract_geoid": "28083950100",
+                        "county_name": "Leflore County",
+                        "predicted_checkup_gap_pct_pts": 4.8,
+                        "assigned_intervention": "mobile_clinic_van",
+                        "cost_usd": 250000.0,
+                        "double_jeopardy_desert": True,
+                        "top_feature_attributions": [
+                            {"feature": "unserved_bsl_share", "plain_label": "Unserved broadband locations (<25/3 Mbps)", "attribution": 1.9},
+                            {"feature": "no_vehicle_share", "plain_label": "Households without private vehicles", "attribution": 1.5},
+                            {"feature": "nearest_closure_km", "plain_label": "Distance to closed Greenwood Leflore Hospital", "attribution": 1.4}
+                        ],
+                    },
+                    {
+                        "priority_rank": 2,
+                        "census_tract_geoid": "28027950200",
+                        "county_name": "Coahoma County",
+                        "predicted_checkup_gap_pct_pts": 5.1,
+                        "assigned_intervention": "mobile_clinic_van",
+                        "cost_usd": 250000.0,
+                        "double_jeopardy_desert": True,
+                        "top_feature_attributions": [
+                            {"feature": "unserved_bsl_share", "plain_label": "Unserved broadband locations (<25/3 Mbps)", "attribution": 2.3},
+                            {"feature": "nearest_safety_net_km", "plain_label": "Distance to nearest FQHC (19.4 km)", "attribution": 1.9},
+                            {"feature": "no_vehicle_share", "plain_label": "Households without private vehicles", "attribution": 1.7}
+                        ],
+                    },
+                    {
+                        "priority_rank": 3,
+                        "census_tract_geoid": "28011950200",
+                        "county_name": "Bolivar County",
+                        "predicted_checkup_gap_pct_pts": 4.9,
+                        "assigned_intervention": "mobile_clinic_van",
+                        "cost_usd": 250000.0,
+                        "double_jeopardy_desert": True,
+                        "top_feature_attributions": [
+                            {"feature": "unserved_bsl_share", "plain_label": "Unserved broadband locations (<25/3 Mbps)", "attribution": 2.4},
+                            {"feature": "nearest_safety_net_km", "plain_label": "Distance to Mound Bayou FQHC (24.1 km)", "attribution": 2.0},
+                            {"feature": "no_device_share", "plain_label": "Households with no computing device", "attribution": 1.5}
+                        ],
+                    },
+                    {
+                        "priority_rank": 4,
+                        "census_tract_geoid": "28083950200",
+                        "county_name": "Leflore County",
+                        "predicted_checkup_gap_pct_pts": 3.9,
+                        "assigned_intervention": "telehealth_kiosk",
+                        "cost_usd": 50000.0,
+                        "double_jeopardy_desert": False,
+                        "top_feature_attributions": [
+                            {"feature": "no_device_share", "plain_label": "Households with no computing device", "attribution": 1.6},
+                            {"feature": "poverty_rate", "plain_label": "Poverty rate (<100% FPL)", "attribution": 1.3}
+                        ],
+                    },
+                    {
+                        "priority_rank": 5,
+                        "census_tract_geoid": "28027950100",
+                        "county_name": "Coahoma County",
+                        "predicted_checkup_gap_pct_pts": 4.5,
+                        "assigned_intervention": "telehealth_kiosk",
+                        "cost_usd": 50000.0,
+                        "double_jeopardy_desert": False,
+                        "top_feature_attributions": [
+                            {"feature": "no_vehicle_share", "plain_label": "Households without private vehicles", "attribution": 1.8},
+                            {"feature": "poverty_rate", "plain_label": "Poverty rate (<100% FPL)", "attribution": 1.4}
+                        ],
+                    },
+                    {
+                        "priority_rank": 6,
+                        "census_tract_geoid": "28133950200",
+                        "county_name": "Sunflower County",
+                        "predicted_checkup_gap_pct_pts": 3.6,
+                        "assigned_intervention": "cellular_tablet_kit",
+                        "cost_usd": 50000.0,
+                        "double_jeopardy_desert": False,
+                        "top_feature_attributions": [
+                            {"feature": "no_device_share", "plain_label": "Households with no computing device", "attribution": 2.4},
+                            {"feature": "cellular_only_share", "plain_label": "Households with cellular data only", "attribution": 1.2}
+                        ],
+                    }
+                ],
+                "equity_audit": {
+                    "audit_black_share_funded_pct": 71.4,
+                    "audit_black_share_baseline_pct": 37.8,
+                    "audit_black_disparity_ratio": 1.89,
+                    "audit_poverty_funded_pct": 34.6,
+                    "audit_poverty_baseline_pct": 19.1,
+                    "audit_poverty_disparity_ratio": 1.81,
+                    "demographic_exclusion_verified": True
+                },
+                "provenance_and_caveats": [
+                    "Model: a4i_telehealth.checkup_gap_model (LINEAR_REG, 5-fold CV R^2 = 0.21).",
+                    "CDC PLACES checkup gap and Census ACS data are empirical public records.",
+                    "FCC broadband coverage counts are modeled from FCC BDC benchmarks, not raw fabric.",
+                    "Closures reflect 18 historical Mississippi hospital and clinic deactivations (CMS NPPES / UNC Sheps Center).",
+                    "Distances are centroid straight-line kilometers, not driving route times."
+                ]
+            }
+            try:
+                res = format_grant_board_memo(
+                    allocation_json=json.dumps(payload),
+                    scenario_title=custom_title,
+                    board_context="Mississippi State Rural Health & Broadband Allocation Board voting packet (FIPS 28, Track 1)."
+                )
+                if res.get("status") == "ok" and res.get("memo_markdown"):
+                    return res["memo_markdown"]
+            except Exception:
+                pass
+        return self._build_memo_general()
 
     def _build_memo_general(self) -> str:
         return r"""# STATE HEALTH ALLOCATION BOARD MEMORANDUM

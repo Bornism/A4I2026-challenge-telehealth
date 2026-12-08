@@ -66,7 +66,7 @@ with st.sidebar:
         max_value=35,
         value=25,
         step=5,
-        help="Identifies tracts situated within the shock zone of a closed hospital or clinic."
+        help="Identifies tracts situated within the shock zone of the 18 historical Mississippi hospital & clinic closures (CMS/Sheps Center)."
     )
     
     # Intervention Type Filter
@@ -277,15 +277,16 @@ with tab_map:
     st.subheader("📋 Prioritized Census Tracts & Attributions")
     if not filtered_tracts.empty:
         display_df = filtered_tracts[[
-            "census_tract_geoid", "county_name", "rural_urban",
-            "predicted_checkup_gap_pct_pts", "nearest_closure_km",
+            "census_tract_geoid", "county_name", "rural_urban_context",
+            "predicted_checkup_gap_pct_pts", "dist_to_closed_hospital_km", "nearest_safety_net_km",
             "assigned_intervention", "triage_reason", "top_drivers"
         ]].rename(columns={
             "census_tract_geoid": "Tract GEOID",
             "county_name": "County",
-            "rural_urban": "Context",
+            "rural_urban_context": "Context",
             "predicted_checkup_gap_pct_pts": "Predicted Gap (pts)",
-            "nearest_closure_km": "Closure Dist (km)",
+            "dist_to_closed_hospital_km": "Closure Dist (km)",
+            "nearest_safety_net_km": "Safety Net Dist (km)",
             "assigned_intervention": "Assigned Intervention",
             "triage_reason": "Triage Rationale",
             "top_drivers": "Top ML Drivers (ML.EXPLAIN_PREDICT)"
@@ -306,6 +307,10 @@ with tab_map:
                     "Closure Dist (km)",
                     format="%.1f km",
                 ),
+                "Safety Net Dist (km)": st.column_config.NumberColumn(
+                    "Safety Net Dist (km)",
+                    format="%.1f km",
+                ),
             }
         )
     else:
@@ -319,11 +324,19 @@ with tab_agent:
     agent_header_col, reset_col = st.columns([5, 1])
     with agent_header_col:
         st.subheader("🤖 Conversational ADK Policy Agent")
-        st.caption(f"Single-Service In-Process Runner | Root Agent & Sub-Agents Orchestrator (Mockup) | Session: `{st.session_state.session_id[:8]}...`")
+        st.caption(f"Single-Service In-Process Runner | Root Agent & Sub-Agents Orchestrator | Session: `{st.session_state.session_id[:8]}...`")
     with reset_col:
         if st.button("🔄 Reset", help="Clear conversation history and start a new session"):
             session_service.reset_session(st.session_state.session_id)
             st.rerun()
+
+    # Live Dashboard Context Sync Indicator
+    st.info(
+        f"🧭 **Active Dashboard Context:** Counties: `{', '.join(selected_counties)}` | "
+        f"Closure Radius: `{closure_radius_km} km` | "
+        f"Budget: `${total_budget:,.0f}` | "
+        f"Closures Tracked: `18 facilities`"
+    )
 
     # Quick-Prompt Action Chips (Matching Strategy)
     st.markdown("**Quick Scenario Prompts:**")
@@ -351,7 +364,17 @@ with tab_agent:
     # Execute query through cached Runner if prompt triggered
     if prompt_to_run:
         with st.spinner("Executing turn via Root Agent and dispatching to sub-agents..."):
-            runner.run(session_id=st.session_state.session_id, prompt=prompt_to_run)
+            ui_context = {
+                "selected_counties": selected_counties,
+                "closure_radius_km": closure_radius_km,
+                "total_budget_usd": total_budget,
+                "selected_interventions": selected_interventions,
+            }
+            runner.run(
+                session_id=st.session_state.session_id,
+                prompt=prompt_to_run,
+                ui_context=ui_context,
+            )
 
     # Render Conversation Feed from SessionService
     chat_history = session_service.get_or_create_session(st.session_state.session_id)

@@ -4,7 +4,7 @@ and active safety-net clinics for UI prototyping.
 """
 import pandas as pd
 
-# 1. Historical 10-year facility closures in Mississippi (UNC Sheps / CMS deactivations)
+# 1. Historical 10-year facility closures in Mississippi (UNC Sheps / CMS deactivations) - 18 Facilities
 MOCK_CLOSURES = [
     {"name": "Greenwood Leflore Hospital (Emergency & Acute Reduction)", "county": "Leflore", "lat": 33.5234, "lon": -90.1878, "type": "Rural Hospital", "year": 2022},
     {"name": "Northwest MS Regional Clinic (Clarksdale East)", "county": "Coahoma", "lat": 34.2001, "lon": -90.5709, "type": "Outpatient Clinic", "year": 2019},
@@ -16,6 +16,14 @@ MOCK_CLOSURES = [
     {"name": "Coahoma Specialty Care (Friars Point)", "county": "Coahoma", "lat": 34.3723, "lon": -90.6340, "type": "Community Clinic", "year": 2021},
     {"name": "Leflore Primary Care Outreach (Itta Bena)", "county": "Leflore", "lat": 33.4962, "lon": -90.3204, "type": "Health Center", "year": 2022},
     {"name": "Leland Family Health Service", "county": "Washington", "lat": 33.4048, "lon": -90.8984, "type": "Outpatient Clinic", "year": 2020},
+    {"name": "Pioneer Health Services of Choctaw (Ackerman)", "county": "Choctaw", "lat": 33.3101, "lon": -89.3124, "type": "Critical Access Hospital", "year": 2015},
+    {"name": "Quitman County Hospital Clinic (Marks)", "county": "Quitman", "lat": 34.2548, "lon": -90.2748, "type": "Rural Emergency Clinic", "year": 2016},
+    {"name": "Holmes County Hospital Emergency Annex (Durant)", "county": "Holmes", "lat": 33.0754, "lon": -89.8551, "type": "Emergency Clinic", "year": 2018},
+    {"name": "Tunica County Outpatient Center", "county": "Tunica", "lat": 34.6851, "lon": -90.3807, "type": "Outpatient Clinic", "year": 2019},
+    {"name": "Tallahatchie General Clinic Annex (Tutwiler)", "county": "Tallahatchie", "lat": 34.0151, "lon": -90.4357, "type": "Rural Clinic", "year": 2021},
+    {"name": "Yalobusha General Outpatient Annex (Coffeeville)", "county": "Yalobusha", "lat": 33.9782, "lon": -89.6773, "type": "Rural Health Clinic", "year": 2020},
+    {"name": "Humphreys County Health Clinic (Belzoni)", "county": "Humphreys", "lat": 33.1812, "lon": -90.4901, "type": "Primary Clinic", "year": 2022},
+    {"name": "Sharkey-Issaquena Community Clinic (Rolling Fork)", "county": "Sharkey", "lat": 32.9065, "lon": -90.8770, "type": "Community Health Annex", "year": 2023},
 ]
 
 # 2. Active statutory safety-net clinics (FQHCs & RHCs)
@@ -165,7 +173,12 @@ MOCK_TRACTS = [
 ]
 
 def get_tracts_df():
-    return pd.DataFrame(MOCK_TRACTS)
+    df = pd.DataFrame(MOCK_TRACTS)
+    if "rural_urban_context" not in df.columns and "rural_urban" in df.columns:
+        df["rural_urban_context"] = df["rural_urban"]
+    if "dist_to_closed_hospital_km" not in df.columns and "nearest_closure_km" in df.columns:
+        df["dist_to_closed_hospital_km"] = df["nearest_closure_km"]
+    return df
 
 def get_closures_df():
     return pd.DataFrame(MOCK_CLOSURES)

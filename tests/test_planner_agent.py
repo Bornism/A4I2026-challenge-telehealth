@@ -226,8 +226,12 @@ class GrantBoardMemoToolTests(unittest.TestCase):
 
 class PlannerAssemblyAndRunnerTests(unittest.TestCase):
     def test_build_planner_agent_wires_default_memo_tool_and_extra_tools(self) -> None:
-        fake_subagent = object()
-        fake_mcp_toolset = object()
+        from google.adk.agents import LlmAgent
+
+        fake_subagent = LlmAgent(name="fake_subagent", model="gemini-2.5-flash")
+        def fake_mcp_tool() -> str:
+            """A test tool."""
+            return "ok"
 
         planner_agent_mod = importlib.import_module("agent.planner.agent")
         with patch(
@@ -235,13 +239,13 @@ class PlannerAssemblyAndRunnerTests(unittest.TestCase):
             return_value=[fake_subagent],
         ):
             built = planner_agent_mod.build_planner_agent(
-                extra_tools=[fake_mcp_toolset],
+                extra_tools=[fake_mcp_tool],
             )
 
         self.assertEqual(built.name, "deltacare_planner")
         self.assertEqual(built.sub_agents, [fake_subagent])
         self.assertIn(format_grant_board_memo, built.tools)
-        self.assertIn(fake_mcp_toolset, built.tools)
+        self.assertIn(fake_mcp_tool, built.tools)
 
     def test_format_user_message_injects_ui_context(self) -> None:
         runner_mod = importlib.import_module("agent.planner.runner")
