@@ -1,0 +1,111 @@
+name: "UI CI/CD (Streamlit & Cloud Run)"
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'app/**'
+      - 'agent/**'
+      - 'Dockerfile'
+      - 'requirements.txt'
+      - 'scripts/**'
+      - '.github/workflows/ui-ci-cd.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'app/**'
+      - 'agent/**'
+      - 'Dockerfile'
+      - 'requirements.txt'
+      - 'scripts/**'
+      - '.github/workflows/ui-ci-cd.yml'
+  workflow_dispatch:
+
+env:
+  PROJECT_ID: "qwiklabs-gcp-00-a985f8f0e84d"
+  REGION: "us-east1"
+  SERVICE_NAME: "a4i-telehealth-ms"
+
+jobs:
+  validate:
+    name: "CI: Validate and Build Test"
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: "Checkout Code"
+        uses: actions/checkout@v4
+
+      - name: "Set up Python 3.11"
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: "Install Dependencies"
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r app/requirements.txt
+
+      - name: "Validate Python Syntax"
+        run: |
+          python -m py_compile app/app.py app/mock_data.py app/agent_client.py
+
+      - name: "Run Unit Tests"
+        run: |
+          python -m unittest discover -s tests
+
+      - name: "Package Agent into App"
+        run: |
+          cp -r agent app/agent
+
+
+      - name: "Set up Docker Buildx"
+        uses: docker/setup-buildx-action@v3
+
+      - name: "Test Docker Container Build"
+        uses: docker/build-push-action@v5
+        with:
+          context: app
+          file: app/Dockerfile
+          push: false
+          tags: ${{ env.SERVICE_NAME }}:test
+
+  deploy:
+    name: "CD: Deploy to Cloud Run"
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: "Checkout Code"
+        uses: actions/checkout@v4
+
+      - name: "Package Agent for Cloud Run Deploy"
+        run: |
+          cp -r agent app/agent
+
+      - name: "Authenticate to Google Cloud"
+        id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: "Set up Cloud SDK"
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+
+      - name: "Deploy to Cloud Run"
+        run: |
+          gcloud run deploy ${{ env.SERVICE_NAME }} \
+            --source app \
+            --region ${{ env.REGION }} \
+            --allow-unauthenticated \
+            --set-env-vars="GOOGLE_GENAI_USE_VERTEXAI=True,GOOGLE_CLOUD_PROJECT=${{ env.PROJECT_ID }},GOOGLE_CLOUD_LOCATION=global,AGENT_MODE=auto,AGENT_MODEL=gemini-3.8-flash" \
+            --quiet
+
+      - name: "Verify Live Service URL"
+        run: |
+          echo "Deployment successful! Service URL:"
+          gcloud run services describe ${{ env.SERVICE_NAME }} \
+            --region ${{ env.REGION }} \
+            --format="value(status.url)"

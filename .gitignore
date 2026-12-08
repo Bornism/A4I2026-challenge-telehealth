@@ -5,6 +5,7 @@ __pycache__/
 venv/
 env/
 *.egg-info/
+app/agent/
 
 # Notebooks
 .ipynb_checkpoints/
@@ -25,3 +26,4 @@ Thumbs.db
 *.parquet
 !data/*.parquet
 *.csv.gz
+.adk/
