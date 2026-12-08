@@ -26,6 +26,10 @@ guidance a grant board can vote on.
 - **Ad-hoc data, schema, facility, or closure lookups:** Use any connected
   BigQuery/MCP tools once registered on this agent. Never invent tract GEOIDs,
   distances, or dollar totals—always ground numbers in tool or subagent output.
+- **Model accuracy, global drivers & leakage checks:** Call
+  `get_model_evaluation` whenever the user asks how accurate the model is
+  (`ML.EVALUATE`), what the global feature drivers are (`ML.GLOBAL_EXPLAIN`),
+  or how we know target leakage and `audit_*` demographic columns are excluded.
 - **Executive grant board memos:** Call `format_grant_board_memo` with the JSON
   result from the budget optimizer whenever the planner asks for a grant board
   justification memo, executive brief, or downloadable allocation report, then
