@@ -32,11 +32,12 @@ except ImportError:
 
 class InMemorySessionService:
     """
-    Session Service that tracks conversation state and turn history
-    in-memory, keyed by session_id. Built once per server process.
+    Session Service that tracks conversation state, turn history, and active
+    agent allocation plans in-memory, keyed by session_id. Built once per server process.
     """
     def __init__(self):
         self._sessions: Dict[str, List[Dict[str, Any]]] = {}
+        self._active_plans: Dict[str, Dict[str, Any]] = {}
 
     def get_or_create_session(self, session_id: str) -> List[Dict[str, Any]]:
         if session_id not in self._sessions:
@@ -60,9 +61,21 @@ class InMemorySessionService:
         history = self.get_or_create_session(session_id)
         history.append(message)
 
+    def set_active_plan(self, session_id: str, plan: Dict[str, Any]) -> None:
+        self._active_plans[session_id] = plan
+
+    def get_active_plan(self, session_id: str) -> Optional[Dict[str, Any]]:
+        return self._active_plans.get(session_id)
+
+    def clear_active_plan(self, session_id: str) -> None:
+        if session_id in self._active_plans:
+            del self._active_plans[session_id]
+
     def reset_session(self, session_id: str) -> None:
         if session_id in self._sessions:
             del self._sessions[session_id]
+        if session_id in self._active_plans:
+            del self._active_plans[session_id]
         # Re-initialize with default greeting
         self.get_or_create_session(session_id)
 
@@ -86,11 +99,47 @@ class TriageAgentRunner:
         self.mode = os.environ.get("AGENT_MODE", mode)
         self.root_agent = root_agent
         self._live_runner: Optional[Any] = None
-        if PlannerSessionRunner and _has_live_genai_credentials():
-            try:
-                self._live_runner = PlannerSessionRunner()
-            except Exception:
-                self._live_runner = None
+        self._init_live_runner()
+
+    @property
+    def is_live(self) -> bool:
+        return self._live_runner is not None
+
+    @property
+    def agent_name(self) -> str:
+        if self.root_agent and hasattr(self.root_agent, "name"):
+            return str(self.root_agent.name)
+        return "deltacare_planner"
+
+    def _should_use_live(self) -> bool:
+        if self.mode == "mock":
+            return False
+        if not (PlannerSessionRunner and self.root_agent):
+            return False
+        has_vertex = os.environ.get("GOOGLE_GENAI_USE_VERTEXAI", "").lower() in ("true", "1", "yes")
+        has_key = bool(os.environ.get("GEMINI_API_KEY"))
+        if has_vertex or has_key:
+            return True
+        # Automatic GCP detection: if ADC or gcloud credentials exist, auto-enable Vertex AI
+        try:
+            import google.auth
+            creds, proj = google.auth.default()
+            if proj:
+                os.environ.setdefault("GOOGLE_GENAI_USE_VERTEXAI", "True")
+                os.environ.setdefault("GOOGLE_CLOUD_PROJECT", proj)
+                os.environ.setdefault("GOOGLE_CLOUD_LOCATION", "us-central1")
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _init_live_runner(self) -> None:
+        if not self._should_use_live():
+            return
+        try:
+            self._live_runner = PlannerSessionRunner(agent=self.root_agent)
+        except Exception:
+            self._live_runner = None
 
     def run(
         self,
@@ -141,6 +190,7 @@ class TriageAgentRunner:
 
                 cards = []
                 if live_res.latest_allocation and "funded_tracts" in live_res.latest_allocation:
+                    self.session_service.set_active_plan(session_id, live_res.latest_allocation)
                     for tract in live_res.latest_allocation["funded_tracts"]:
                         drivers = [
                             {
@@ -167,6 +217,7 @@ class TriageAgentRunner:
                     "narrative": live_res.text or "Allocation and board packet generated.",
                     "cards": cards,
                     "board_memo": live_res.latest_memo_markdown,
+                    "allocation": live_res.latest_allocation,
                 }
                 assistant_turn = {
                     "role": "assistant",
@@ -223,12 +274,36 @@ class TriageAgentRunner:
                 else:
                     thinking_steps.append(context_msg)
 
+        # If mock response produced prioritized cards, record as active plan for spatial UI
+        if response.get("cards"):
+            mock_plan = {
+                "summary": {
+                    "total_budget_spent": 1800000,
+                    "funded_tracts_count": len(response["cards"]),
+                    "status": "Optimal (Mock)"
+                },
+                "funded_tracts": [
+                    {
+                        "census_tract_geoid": card["geoid"],
+                        "county_name": card["county"],
+                        "assigned_intervention": card["intervention"],
+                        "predicted_checkup_gap_pct_pts": card["gap_pts"],
+                        "triage_reason": card.get("recommendation", ""),
+                        "top_drivers": ", ".join(f"{d['feature']} ({d['weight']})" for d in card.get("drivers", []))
+                    }
+                    for card in response["cards"]
+                ]
+            }
+            self.session_service.set_active_plan(session_id, mock_plan)
+            response["allocation"] = mock_plan
+
         assistant_turn = {
             "role": "assistant",
             "narrative": response.get("narrative", ""),
             "thinking": thinking_steps,
             "cards": response.get("cards", []),
-            "board_memo": response.get("board_memo")
+            "board_memo": response.get("board_memo"),
+            "allocation": response.get("allocation")
         }
         self.session_service.append_turn(session_id, assistant_turn)
 

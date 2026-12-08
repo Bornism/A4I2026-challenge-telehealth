@@ -25,8 +25,11 @@ def get_default_tools() -> list[Any]:
     from .memo_tool import format_grant_board_memo
     from .model_eval_tool import get_model_evaluation
 
-    return [
+    tools: list[Any] = [
         format_grant_board_memo,
         get_model_evaluation,
-        bigquery_mcp_toolset(),
     ]
+    mcp_tools = bigquery_mcp_toolset()
+    if mcp_tools is not None:
+        tools.append(mcp_tools)
+    return tools

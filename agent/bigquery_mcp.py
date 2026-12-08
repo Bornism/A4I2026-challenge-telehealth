@@ -1,8 +1,12 @@
 import os
 import google.auth
 import google.auth.transport.requests
-from google.adk.tools.mcp_tool.mcp_session_manager import StreamableHTTPConnectionParams
-from google.adk.tools.mcp_tool.mcp_toolset import McpToolset
+try:
+    from google.adk.tools.mcp_tool.mcp_session_manager import StreamableHTTPConnectionParams
+    from google.adk.tools.mcp_tool.mcp_toolset import McpToolset
+except (ImportError, ModuleNotFoundError):
+    StreamableHTTPConnectionParams = None
+    McpToolset = None
 
 PROJECT = os.environ.get("GOOGLE_CLOUD_PROJECT", "qwiklabs-gcp-00-a985f8f0e84d")
 DS = f"{PROJECT}.a4i_telehealth"
@@ -23,6 +27,8 @@ def _auth_headers(_ctx=None):
     return {"Authorization": f"Bearer {_creds.token}", "x-goog-user-project": PROJECT}
 
 def bigquery_mcp_toolset():
+    if McpToolset is None or StreamableHTTPConnectionParams is None:
+        return None
     return McpToolset(
         connection_params=StreamableHTTPConnectionParams(
             url="https://bigquery.googleapis.com/mcp", timeout=30.0
